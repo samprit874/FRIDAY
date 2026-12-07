@@ -1,5 +1,6 @@
 {
   "name": "friday-ai-desktop",
+  "description": "Autonomous multimodal Windows desktop agentic AI with multi-agent DAG orchestration, visual/UIA grounding, persistent memory, and native C# automation.",
   "private": true,
   "version": "0.8.58",
   "type": "module",
