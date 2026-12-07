@@ -1,6 +1,7 @@
 {
   "name": "friday",
   "productName": "FRIDAY",
+  "description": "FRIDAY desktop agentic core: Gemini Live multimodal assistant, specialized subagents, WAL crash recovery, and Windows automation services.",
   "private": true,
   "version": "1.0.0",
   "type": "module",
