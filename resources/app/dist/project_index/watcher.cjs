@@ -29,10 +29,11 @@ class IndexWatcher {
 
   isIgnored(relPath) {
     if (!relPath) return false;
+    if (/\.(log|tmp|bak|sqlite-wal|sqlite-shm)$/i.test(relPath)) return true;
     const parts = relPath.replace(/\\/g, '/').split('/');
     for (const p of parts) {
       if (this.ignoreDirs.has(p)) return true;
-      if (p.startsWith('.git') || p === 'node_modules' || p === '__pycache__' || p.startsWith('.venv') || p === 'venv') {
+      if (p.startsWith('.git') || p === 'node_modules' || p === 'logs' || p === '__pycache__' || p.startsWith('.venv') || p === 'venv' || p === 'recovery-backups') {
         return true;
       }
     }

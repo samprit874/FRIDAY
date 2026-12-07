@@ -9,12 +9,30 @@
 .env.local
 !.env.example
 secrets.json
+**/secrets.json
 !secrets.json.example
+!resources/app/secrets.json.example
 
-# User Runtime Data & Memories
+# User Runtime Data, Contacts, Auth & Memories
 memories.json
+**/memories.json
 latest.json
 backups/
+data/memories/memories.json
+data/memories/latest.json
+data/memories/backups/
+data/logs/
+data/settings.json
+resources/app/data/whatsapp_auth/
+resources/app/data/whatsapp_qr.png
+resources/app/data/whatsapp_messages.json
+resources/app/data/whatsapp_contacts.json
+resources/app/data/google_contacts.csv
+resources/app/data/discord_state.json
+resources/app/data/baseline_manifest.*
+resources/app/Desktop/
+whatsapp_qr.png
+tuition_reminders_history.json
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -22,6 +40,7 @@ backups/
 
 # Logs & Diagnostics
 logs/
+resources/app/logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -30,6 +49,7 @@ yarn-error.log*
 # Scratch & Temporary Backups
 scratch/
 recovery-backups/
+resources/app/recovery-backups/
 generated_images/
 *.bak
 *.bak*
@@ -38,10 +58,14 @@ generated_images/
 
 # Dependencies & Compiled Modules
 node_modules/
+resources/app/node_modules/
 dist-runtime/
+android-sdk/
+platform-tools/
 
 # IDE & OS Files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+desktop.ini

@@ -42,7 +42,7 @@ async function runCode(language, code, args = {}, timeoutMs = 60000) {
             // Create a wrapper script to pass arguments if needed, or pass via env
             let envCode = "";
             for (const [k, v] of Object.entries(args)) {
-                envCode += `import os\nos.environ["${k}"] = """${v}"""\n`;
+                envCode += `import os\nos.environ["${k}"] = """${String(v ?? '')}"""\n`;
             }
             fs.writeFileSync(filePath, envCode + code, 'utf8');
             command = `python "${filePath}"`;
@@ -51,7 +51,7 @@ async function runCode(language, code, args = {}, timeoutMs = 60000) {
             filePath = path.join(TEMP_DIR, `friday_script_${fileId}.js`);
             let envCode = "";
             for (const [k, v] of Object.entries(args)) {
-                envCode += `process.env["${k}"] = \`${v.replace(/`/g, '\\`')}\`;\n`;
+                envCode += `process.env["${k}"] = \`${String(v ?? '').replace(/`/g, '\\`')}\`;\n`;
             }
             fs.writeFileSync(filePath, envCode + code, 'utf8');
             command = `node "${filePath}"`;
@@ -60,7 +60,7 @@ async function runCode(language, code, args = {}, timeoutMs = 60000) {
             filePath = path.join(TEMP_DIR, `friday_script_${fileId}.ps1`);
             let envCode = "";
             for (const [k, v] of Object.entries(args)) {
-                envCode += `$env:${k} = @"\n${v}\n"@\n`;
+                envCode += `$env:${k} = @"\n${String(v ?? '')}\n"@\n`;
             }
             fs.writeFileSync(filePath, envCode + code, 'utf8');
             command = `powershell -ExecutionPolicy Bypass -File "${filePath}"`;
@@ -69,7 +69,7 @@ async function runCode(language, code, args = {}, timeoutMs = 60000) {
             filePath = path.join(TEMP_DIR, `friday_script_${fileId}.sh`);
             let envCode = "";
             for (const [k, v] of Object.entries(args)) {
-                envCode += `export ${k}="${v.replace(/"/g, '\\"')}"\n`;
+                envCode += `export ${k}="${String(v ?? '').replace(/"/g, '\\"')}"\n`;
             }
             fs.writeFileSync(filePath, envCode + code, 'utf8');
             command = `bash "${filePath}"`;

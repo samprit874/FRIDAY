@@ -28,6 +28,8 @@ class IndexDatabase {
     this.db.exec('PRAGMA synchronous = NORMAL;');
     this.db.exec('PRAGMA temp_store = MEMORY;');
     this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec('PRAGMA cache_size = -2000;');
+    this.db.exec('PRAGMA mmap_size = 0;');
   }
 
   initSchema() {
@@ -103,6 +105,28 @@ class IndexDatabase {
       CREATE INDEX IF NOT EXISTS idx_symbols_name_nocase ON symbols(symbol_name COLLATE NOCASE);
       CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_id);
       CREATE INDEX IF NOT EXISTS idx_symbols_root ON symbols(root_id);
+
+      CREATE TABLE IF NOT EXISTS learned_interactions (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        application TEXT,
+        windowTitle TEXT,
+        absX REAL,
+        absY REAL,
+        relX REAL,
+        relY REAL,
+        normX REAL,
+        normY REAL,
+        screenshotBase64 TEXT,
+        successes INTEGER DEFAULT 0,
+        failures INTEGER DEFAULT 0,
+        confidence REAL DEFAULT 1.0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        lastUsedAt INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_learned_interactions_name ON learned_interactions(name);
+      CREATE INDEX IF NOT EXISTS idx_learned_interactions_name_nocase ON learned_interactions(name COLLATE NOCASE);
     `);
   }
 
@@ -111,7 +135,7 @@ class IndexDatabase {
       // Roots
       getRoots: this.db.prepare('SELECT * FROM roots ORDER BY priority ASC, id ASC'),
       getRootById: this.db.prepare('SELECT * FROM roots WHERE id = ?'),
-      getRootByPath: this.db.prepare('SELECT * FROM roots WHERE path = ?'),
+      getRootByPath: this.db.prepare('SELECT * FROM roots WHERE path = ? COLLATE NOCASE'),
       insertRoot: this.db.prepare(`
         INSERT INTO roots (name, path, priority, enabled, last_scanned)
         VALUES (?, ?, ?, ?, ?)
@@ -223,9 +247,10 @@ class IndexDatabase {
   // --- Files & Directories Batch Operations ---
 
   insertOrUpdateFile(file) {
-    const res = this.stmts.insertFile.run(
+    const normPath = path.normalize(file.path);
+    this.stmts.insertFile.run(
       file.root_id,
-      path.normalize(file.path),
+      normPath,
       file.relative_path,
       file.parent_dir,
       file.name,
@@ -236,7 +261,8 @@ class IndexDatabase {
       file.created_time || 0,
       file.content_hash || null
     );
-    return res.lastInsertRowid;
+    const existing = this.stmts.getFileByPath.get(normPath);
+    return existing ? existing.id : 0;
   }
 
   batchInsertFiles(files) {
@@ -316,7 +342,7 @@ class IndexDatabase {
   // --- Symbols Operations ---
 
   insertSymbols(fileId, rootId, symbols) {
-    if (!symbols || symbols.length === 0) return;
+    if (!fileId || !symbols || symbols.length === 0) return;
     this.db.exec('BEGIN TRANSACTION;');
     try {
       this.stmts.deleteSymbolsByFile.run(fileId);
@@ -333,8 +359,9 @@ class IndexDatabase {
       }
       this.db.exec('COMMIT;');
     } catch (e) {
-      this.db.exec('ROLLBACK;');
-      throw e;
+      try { this.db.exec('ROLLBACK;'); } catch (_) {}
+      // Safe non-fatal warning; prevents unhandled rejection loop
+      console.warn(`[IndexDatabase] insertSymbols non-fatal warning for file ${fileId}:`, e.message);
     }
   }
 

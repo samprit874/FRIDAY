@@ -1,0 +1,24 @@
+{
+  "id": "get_ip_addresses",
+  "name": "Get Local and Public IP Addresses",
+  "description": "Fetches the machine's local IP address and its current public IP address using an online API.",
+  "parameters": {
+    "type": "OBJECT",
+    "properties": {
+      "ipServiceUrl": {
+        "type": "STRING",
+        "description": "The API URL to fetch the public IP from (defaults to https://api.ipify.org)"
+      }
+    },
+    "required": []
+  },
+  "language": "python",
+  "code": "import os\nimport socket\nimport urllib.request\nimport sys\n\ndef get_local_ip():\n    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n    try:\n        # Use a non-routable IP to find the local interface IP\n        s.connect(('10.255.255.255', 1))\n        ip = s.getsockname()[0]\n    except Exception:\n        try:\n            ip = socket.gethostbyname(socket.gethostname())\n        except Exception:\n            ip = '127.0.0.1'\n    finally:\n        s.close()\n    return ip\n\ndef get_public_ip(url):\n    try:\n        req = urllib.request.Request(\n            url, \n            headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}\n        )\n        with urllib.request.urlopen(req, timeout=10) as response:\n            return response.read().decode('utf-8').strip()\n    except Exception as e:\n        return f\"Error: Unable to retrieve public IP ({e})\"\n\ndef main():\n    service_url = os.environ.get('ipServiceUrl', 'https://api.ipify.org')\n    \n    print(\"Retrieving network configuration...\")\n    local_ip = get_local_ip()\n    public_ip = get_public_ip(service_url)\n    \n    print(\"\\n=== Network IP Information ===\")\n    print(f\"Local IP Address:  {local_ip}\")\n    print(f\"Public IP Address: {public_ip}\")\n    print(\"==============================\")\n\nif __name__ == '__main__':\n    main()",
+  "tags": [
+    "network",
+    "utility",
+    "ip"
+  ],
+  "createdAt": "2026-09-02T04:39:26.996Z",
+  "updatedAt": "2026-09-02T04:39:26.996Z"
+}

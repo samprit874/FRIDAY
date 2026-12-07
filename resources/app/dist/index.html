@@ -1,259 +1,416 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FRIDAY</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script>
-      // Let a Gemini tool request reuse the exact same Screen Vision action as
-      // the visible Share Screen button, without changing the bundled UI code.
-      (() => {
-        // Keep the local Screen Vision capture and preview responsive. Gemini
-        // Live currently accepts at most one image frame per second, so its
-        // analysis stream is capped at 1 FPS even though capture runs at 10.
-        const nativeGetDisplayMedia = navigator.mediaDevices?.getDisplayMedia
-          ?.bind(navigator.mediaDevices);
-        if (nativeGetDisplayMedia) {
-          navigator.mediaDevices.getDisplayMedia = async (constraints = {}) => {
-            const stream = await nativeGetDisplayMedia({
-              ...constraints,
-              video: {
-                ...(constraints.video || {}),
-                frameRate: { ideal: 10, max: 10 },
-              },
-            });
-            if (stream) {
-              if (window.friday && typeof window.friday.showScreenGlow === 'function') {
-                window.friday.showScreenGlow('active');
-              }
-              if (typeof window.__setInAppScreenGlow === 'function') {
-                window.__setInAppScreenGlow('active');
-              }
-              const vt = stream.getVideoTracks()[0];
-              if (vt) {
-                vt.addEventListener('ended', () => {
-                  if (window.friday && typeof window.friday.hideScreenGlow === 'function') {
-                    window.friday.hideScreenGlow();
-                  }
-                  if (typeof window.__setInAppScreenGlow === 'function') {
-                    window.__setInAppScreenGlow('hide');
-                  }
-                });
-              }
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRIDAY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet">
+  <script>
+    // Let a Gemini tool request reuse the exact same Screen Vision action as
+    // the visible Share Screen button, without changing the bundled UI code.
+    (() => {
+      // Keep the local Screen Vision capture and preview responsive. Gemini
+      // Live currently accepts at most one image frame per second, so its
+      // analysis stream is capped at 1 FPS even though capture runs at 10.
+      const nativeGetDisplayMedia = navigator.mediaDevices?.getDisplayMedia
+        ?.bind(navigator.mediaDevices);
+      if (nativeGetDisplayMedia) {
+        navigator.mediaDevices.getDisplayMedia = async (constraints = {}) => {
+          const stream = await nativeGetDisplayMedia({
+            ...constraints,
+            video: {
+              ...(constraints.video || {}),
+              frameRate: { ideal: 1, max: 2 },
+            },
+          });
+          if (stream) {
+            if (window.friday && typeof window.friday.showScreenGlow === 'function') {
+              window.friday.showScreenGlow('active');
             }
-            return stream;
-          };
-        }
+            if (typeof window.__setInAppScreenGlow === 'function') {
+              window.__setInAppScreenGlow('active');
+            }
+            const vt = stream.getVideoTracks()[0];
+            if (vt) {
+              vt.addEventListener('ended', () => {
+                if (window.friday && typeof window.friday.hideScreenGlow === 'function') {
+                  window.friday.hideScreenGlow();
+                }
+                if (typeof window.__setInAppScreenGlow === 'function') {
+                  window.__setInAppScreenGlow('hide');
+                }
+              });
+            }
+          }
+          return stream;
+        };
+      }
 
-        const nativeSetInterval = window.setInterval.bind(window);
-        window.setInterval = (handler, timeout, ...args) => nativeSetInterval(
-          handler,
-          timeout <= 100 ? 1000 : (timeout === 2000 ? 1000 : timeout),
-          ...args,
-        );
+      const nativeSetInterval = window.setInterval.bind(window);
+      window.setInterval = (handler, timeout, ...args) => nativeSetInterval(
+        handler,
+        timeout <= 100 ? 1000 : (timeout === 2000 ? 1000 : timeout),
+        ...args,
+      );
 
-        const NativeWebSocket = window.WebSocket;
-        window.WebSocket = class FridayWebSocket extends NativeWebSocket {
+      // Track AudioContexts for instant resume when laptop wakes up
+      window.__fridayAudioContexts = new Set();
+      const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
+      if (NativeAudioContext) {
+        window.AudioContext = class FridayAudioContext extends NativeAudioContext {
           constructor(...args) {
             super(...args);
-            this.addEventListener('message', (event) => {
-              try {
-                const parsed = JSON.parse(event.data);
-                const messageType = parsed?.type;
-                if (messageType === 'screen_glow') {
-                  const action = parsed.action || 'active';
-                  const duration = parsed.duration || 2600;
-                  const label = parsed.label;
-                  if (action === 'flash') {
-                    window.friday?.flashScreenGlow?.(duration, { label });
-                    window.__setInAppScreenGlow?.('flash', { duration, label });
-                  } else if (action === 'hide' || action === 'inactive') {
-                    window.friday?.hideScreenGlow?.();
-                    window.__setInAppScreenGlow?.('hide');
-                  } else if (action === 'paused') {
-                    window.friday?.pauseScreenGlow?.();
-                    window.__setInAppScreenGlow?.('paused');
-                  } else {
-                    window.friday?.showScreenGlow?.('active', { label });
-                    window.__setInAppScreenGlow?.('active', { label });
-                  }
-                  return;
-                }
-                if (messageType === 'media_state') {
-                  if (typeof window.__updateFridayNowPlaying === 'function') {
-                    window.__updateFridayNowPlaying(parsed.data);
-                  }
-                  return;
-                }
-                if (messageType === 'index_status') {
-                  if (typeof window.__updateFridayIndexStatus === 'function') {
-                    window.__updateFridayIndexStatus(parsed.data);
-                  }
-                  return;
-                }
-                if (messageType === 'index_progress') {
-                  if (typeof window.__updateFridayIndexProgress === 'function') {
-                    window.__updateFridayIndexProgress(parsed.data);
-                  }
-                  return;
-                }
-                if (messageType === 'voice_output_mode') {
-                  if (typeof window.__updateFridayVoiceMode === 'function') {
-                    window.__updateFridayVoiceMode(parsed.mode);
-                  }
-                  return;
-                }
-                if (messageType === 'image_generated') {
-                  if (typeof window.__showFridayGeneratedImage === 'function') {
-                    window.__showFridayGeneratedImage(parsed.data);
-                  }
-                  return;
-                }
-                , 1200);
-                  return;
-                }
-                if (messageType === 'come_online') {
-                  console.log('[Friday] Received come_online instruction. Restoring window to screen...');
-                  if (window.friday && typeof window.friday.showWindow === 'function') {
-                    window.friday.showWindow(false);
-                  }
-                  return;
-                }
-              } catch {
-                // Ignore non-JSON WebSocket messages and unavailable UI state.
-              }
-            });
+            window.__fridayAudioContexts.add(this);
           }
         };
-      })();
-    </script>
-    <script>
-      // In-App Screen Glow Manager (for windowed mode or browser fallback)
-      (() => {
-        let inAppFlashTimer = null;
-        window.__setInAppScreenGlow = (mode, options = {}) => {
-          let el = document.getElementById('friday-inapp-screen-glow');
-          if (!el) {
-            el = document.createElement('div');
-            el.id = 'friday-inapp-screen-glow';
-            el.className = 'friday-inapp-screen-glow';
-            el.innerHTML = '<div class="friday-inapp-glow-border"></div>';
-            document.body.appendChild(el);
-          }
-          if (inAppFlashTimer) {
-            clearTimeout(inAppFlashTimer);
-            inAppFlashTimer = null;
-          }
-          el.classList.remove('is-active', 'is-flashing', 'is-paused');
-          if (mode === 'hide' || mode === 'inactive' || !mode) {
-            return;
-          }
-          if (mode === 'active' || mode === 'show') {
-            el.classList.add('is-active');
-          } else if (mode === 'paused') {
-            el.classList.add('is-active', 'is-paused');
-          } else if (mode === 'flash') {
-            el.classList.add('is-active', 'is-flashing');
-            const dur = options.duration || 2600;
-            inAppFlashTimer = setTimeout(() => {
-              el.classList.remove('is-active', 'is-flashing');
-            }, dur);
-          }
-        };
+        if (window.webkitAudioContext) {
+          window.webkitAudioContext = window.AudioContext;
+        }
+      }
 
-        // Synchronize on direct UI button clicks (Pause, Resume, Stop Sharing, Sleep core)
-        document.addEventListener('click', (e) => {
-          try {
-            const btn = e.target?.closest?.('button');
-            if (!btn) return;
-            const title = (btn.title || '').toLowerCase();
-            const text = (btn.textContent || '').toLowerCase();
-            if (title.includes('stop sharing') || text.includes('stop sharing') || text.includes('stop screen') || (text.includes('sharing') && !text.includes('share screen'))) {
-              window.friday?.hideScreenGlow?.();
-              window.__setInAppScreenGlow?.('hide');
-            } else if (title.includes('pause stream') || text === 'pause') {
-              window.friday?.pauseScreenGlow?.();
-              window.__setInAppScreenGlow?.('paused');
-            } else if (title.includes('resume stream') || text === 'resume') {
-              window.friday?.showScreenGlow?.('active');
-              window.__setInAppScreenGlow?.('active');
-            } else if (title.includes('sleep core') || title === 'sleep' || text.includes('sleep')) {
-              // When user turns off the mic / puts Friday core to sleep, immediately stop screen share
-              console.log('[Friday] Mic turned off (Sleep core). Automatically turning off screen share...');
-              try {
-                if (typeof window.__fridayStopScreenShare === 'function') {
-                  window.__fridayStopScreenShare();
-                }
-              } catch {}
-              const stopBtn = [...document.querySelectorAll('button')].find((b) =>
-                b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
-              );
-              stopBtn?.click();
-              window.friday?.hideScreenGlow?.();
-              window.__setInAppScreenGlow?.('hide');
+      window.__fridayActiveWebSockets = new Set();
+      const NativeWebSocket = window.WebSocket;
+      window.WebSocket = class FridayWebSocket extends NativeWebSocket {
+        constructor(...args) {
+          super(...args);
+          this.__intentionalClose = false;
+          window.__fridayActiveWebSockets.add(this);
+          this.addEventListener('close', () => window.__fridayActiveWebSockets.delete(this));
+          this.addEventListener('error', (err) => {
+            if (this.__intentionalClose || this.readyState === NativeWebSocket.CLOSING || this.readyState === NativeWebSocket.CLOSED) {
+              err.stopImmediatePropagation?.();
             }
-          } catch {}
-        }, true);
-
-        // Continuous State Watchdog: If core is in disconnected/off state, ensure screen sharing is off
-        (() => {
-          const checkCoreAndScreenShare = () => {
+            window.__fridayActiveWebSockets.delete(this);
+          });
+          this.addEventListener('message', (event) => {
             try {
-              const coreBtn = [...document.querySelectorAll('button')].find((b) =>
-                b.title === 'Awake Friday' || b.title === 'Sleep core'
-              );
-              if (coreBtn && coreBtn.title === 'Awake Friday') {
-                // Mic is off / disconnected
-                const sharingBtn = [...document.querySelectorAll('button')].find((b) =>
-                  b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
-                );
-                if (sharingBtn) {
-                  console.log('[Friday Watchdog] Core mic is disconnected. Automatically stopping screen share...');
-                  try {
-                    if (typeof window.__fridayStopScreenShare === 'function') {
-                      window.__fridayStopScreenShare();
-                    }
-                  } catch {}
-                  sharingBtn.click();
+              const parsed = JSON.parse(event.data);
+              const messageType = parsed?.type;
+
+              if (messageType === 'screen_glow') {
+                const action = parsed.action || 'active';
+                const duration = parsed.duration || 2600;
+                const label = parsed.label;
+                if (action === 'flash') {
+                  window.friday?.flashScreenGlow?.(duration, { label });
+                  window.__setInAppScreenGlow?.('flash', { duration, label });
+                } else if (action === 'hide' || action === 'inactive') {
                   window.friday?.hideScreenGlow?.();
                   window.__setInAppScreenGlow?.('hide');
+                } else if (action === 'paused') {
+                  window.friday?.pauseScreenGlow?.();
+                  window.__setInAppScreenGlow?.('paused');
+                } else {
+                  window.friday?.showScreenGlow?.('active', { label });
+                  window.__setInAppScreenGlow?.('active', { label });
                 }
+                return;
               }
-            } catch {}
-          };
+              if (messageType === 'media_state') {
+                if (typeof window.__updateFridayNowPlaying === 'function') {
+                  window.__updateFridayNowPlaying(parsed.data);
+                }
+                return;
+              }
+              if (messageType === 'index_status') {
+                if (typeof window.__updateFridayIndexStatus === 'function') {
+                  window.__updateFridayIndexStatus(parsed.data);
+                }
+                return;
+              }
+              if (messageType === 'index_progress') {
+                if (typeof window.__updateFridayIndexProgress === 'function') {
+                  window.__updateFridayIndexProgress(parsed.data);
+                }
+                return;
+              }
+              if (messageType === 'voice_output_mode') {
+                if (typeof window.__updateFridayVoiceMode === 'function') {
+                  window.__updateFridayVoiceMode(parsed.mode);
+                }
+                return;
+              }
+              if (messageType === 'discord_notify') {
+                if (typeof window.__showFridayDiscordToast === 'function') {
+                  window.__showFridayDiscordToast(parsed.data);
+                }
+                return;
+              }
+              if (messageType === 'startScreenShare') {
+                if (parsed.verified !== true) {
+                  console.warn('[Friday] Unverified startScreenShare message ignored.');
+                  return;
+                }
+                window.friday?.showScreenGlow?.('active');
+                window.__setInAppScreenGlow?.('active');
+                if (typeof window.__fridayIsScreenSharing === 'function' && window.__fridayIsScreenSharing()) {
+                  console.log('[Friday] Screen sharing is already active. Sending fresh frame immediately...');
+                  if (typeof window.__fridaySendScreenFrame === 'function') {
+                    window.__fridaySendScreenFrame();
+                  }
+                } else if (typeof window.__fridayStartScreenShare === 'function') {
+                  console.log('[Friday] Starting screen sharing via direct handler...');
+                  window.__fridayStartScreenShare();
+                } else {
+                  const btn = [...document.querySelectorAll('button')].find((b) =>
+                    b.title === 'Share Screen with Friday' || b.textContent?.includes('SHARE SCREEN')
+                  );
+                  btn?.click();
+                }
+                return;
+              }
+              if (messageType === 'stopScreenShare') {
+                window.friday?.hideScreenGlow?.();
+                window.__setInAppScreenGlow?.('hide');
+                try {
+                  if (typeof window.__fridayStopScreenShare === 'function') {
+                    window.__fridayStopScreenShare();
+                  }
+                } catch (e) { }
+                const btn = [...document.querySelectorAll('button')].find((b) =>
+                  b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
+                );
+                btn?.click();
+                return;
+              }
+              if (messageType === 'go_offline') {
+                console.log('[Friday] Received go_offline instruction. Pausing screen activities...');
+                window.friday?.hideScreenGlow?.();
+                window.__setInAppScreenGlow?.('hide');
+                // 1. Immediately pause/stop all background activities (e.g. screen sharing)
+                try {
+                  if (typeof window.__fridayStopScreenShare === 'function') {
+                    window.__fridayStopScreenShare();
+                  }
+                } catch (e) { }
+                const stopShareBtn = [...document.querySelectorAll('button')].find((b) =>
+                  b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
+                );
+                stopShareBtn?.click();
 
-          const observer = new MutationObserver(checkCoreAndScreenShare);
-          if (document.body) {
-            observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'class'] });
-          } else {
-            window.addEventListener('DOMContentLoaded', () => {
-              observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'class'] });
-            });
+                // 2. Wait for the final spoken response ("Going offline.") to finish playing, then minimize window to tray
+                setTimeout(() => {
+                  console.log('[Friday] Audio complete. Window minimized to tray. Google voice listener active in background.');
+                  if (window.friday && typeof window.friday.hideToTray === 'function') {
+                    window.friday.hideToTray();
+                  }
+                }, 1200);
+                return;
+              }
+              if (messageType === 'come_online') {
+                console.log('[Friday] Received come_online instruction. Restoring window to screen...');
+                if (window.friday && typeof window.friday.showWindow === 'function') {
+                  window.friday.showWindow(false);
+                }
+                return;
+              }
+            } catch {
+              // Ignore non-JSON WebSocket messages and unavailable UI state.
+            }
+          });
+        }
+
+        send(data) {
+          try {
+            return super.send(data);
+          } catch (e) {
+            console.warn('[FridayWebSocket] Send error suppressed:', e);
           }
-        })();
-      })();
-    </script>
-    <script>
-      // Windows GSMTC / Spotify Native "Now Playing" HUD Component
+        }
+
+        close(...args) {
+          this.__intentionalClose = true;
+          try {
+            return super.close(...args);
+          } catch (e) { }
+        }
+      };
+
+      window.__fridayHandleSystemResume = (details) => {
+        console.log('[Friday Wakeup Engine] ⚡ System resume / laptop opened:', details);
+
+        // 1. Immediately resume any suspended audio contexts
+        if (window.__fridayAudioContexts) {
+          for (const ctx of window.__fridayAudioContexts) {
+            try {
+              if (ctx && ctx.state === 'suspended') {
+                ctx.resume().then(() => console.log('[Friday Audio] AudioContext instantly resumed on laptop wake.'));
+              }
+            } catch (e) { }
+          }
+        }
+
+        // 2. Ping active WebSockets to wake backend and Gemini Live
+        if (window.__fridayActiveWebSockets) {
+          for (const ws of window.__fridayActiveWebSockets) {
+            try {
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'system_resume', timestamp: Date.now() }));
+              }
+            } catch (e) { }
+          }
+        }
+
+        // 3. Verify core connection and awake state with zero latency
+        setTimeout(() => {
+          try {
+            const awakeBtn = [...document.querySelectorAll('button')].find((b) => b.title === 'Awake Friday');
+            if (awakeBtn) {
+              console.log('[Friday Wakeup Engine] Connecting live voice stream on laptop open...');
+              awakeBtn.click();
+            }
+          } catch (err) {
+            console.error('[Friday Wakeup Engine] Reconnection error:', err);
+          }
+        }, 80);
+      };
+
+      // Window events for laptop lid open / browser tab activation
+      window.addEventListener('focus', () => {
+        if (window.__fridayAudioContexts) {
+          for (const ctx of window.__fridayAudioContexts) {
+            try {
+              if (ctx && ctx.state === 'suspended') ctx.resume();
+            } catch (e) { }
+          }
+        }
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          window.__fridayHandleSystemResume?.({ reason: 'visibilitychange' });
+        }
+      });
+    })();
+  </script>
+  <script>
+    // In-App Screen Glow Manager (for windowed mode or browser fallback)
+    (() => {
+      let inAppFlashTimer = null;
+      window.__setInAppScreenGlow = (mode, options = {}) => {
+        let el = document.getElementById('friday-inapp-screen-glow');
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'friday-inapp-screen-glow';
+          el.className = 'friday-inapp-screen-glow';
+          el.innerHTML = '<div class="friday-inapp-glow-border"></div>';
+          document.body.appendChild(el);
+        }
+        if (inAppFlashTimer) {
+          clearTimeout(inAppFlashTimer);
+          inAppFlashTimer = null;
+        }
+        el.classList.remove('is-active', 'is-flashing', 'is-paused');
+        if (mode === 'hide' || mode === 'inactive' || !mode) {
+          return;
+        }
+        if (mode === 'active' || mode === 'show') {
+          el.classList.add('is-active');
+        } else if (mode === 'paused') {
+          el.classList.add('is-active', 'is-paused');
+        } else if (mode === 'flash') {
+          el.classList.add('is-active', 'is-flashing');
+          const dur = options.duration || 2600;
+          inAppFlashTimer = setTimeout(() => {
+            el.classList.remove('is-active', 'is-flashing');
+          }, dur);
+        }
+      };
+
+      // Synchronize on direct UI button clicks (Pause, Resume, Stop Sharing, Sleep core)
+      document.addEventListener('click', (e) => {
+        try {
+          const btn = e.target?.closest?.('button');
+          if (!btn) return;
+          const title = (btn.title || '').toLowerCase();
+          const text = (btn.textContent || '').toLowerCase();
+          if (title.includes('stop sharing') || text.includes('stop sharing') || text.includes('stop screen') || (text.includes('sharing') && !text.includes('share screen'))) {
+            window.friday?.hideScreenGlow?.();
+            window.__setInAppScreenGlow?.('hide');
+          } else if (title.includes('pause stream') || text === 'pause') {
+            window.friday?.pauseScreenGlow?.();
+            window.__setInAppScreenGlow?.('paused');
+          } else if (title.includes('resume stream') || text === 'resume') {
+            window.friday?.showScreenGlow?.('active');
+            window.__setInAppScreenGlow?.('active');
+          } else if (title.includes('sleep core') || title === 'sleep' || text.includes('sleep')) {
+            // When user turns off the mic / puts Friday core to sleep, immediately stop screen share
+            console.log('[Friday] Mic turned off (Sleep core). Automatically turning off screen share...');
+            try {
+              if (typeof window.__fridayStopScreenShare === 'function') {
+                window.__fridayStopScreenShare();
+              }
+            } catch { }
+            const stopBtn = [...document.querySelectorAll('button')].find((b) =>
+              b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
+            );
+            stopBtn?.click();
+            window.friday?.hideScreenGlow?.();
+            window.__setInAppScreenGlow?.('hide');
+          }
+        } catch { }
+      }, true);
+
+      // Continuous State Watchdog: If core is in disconnected/off state, ensure screen sharing is off
       (() => {
-        const formatTime = (ms) => {
-          if (!ms || isNaN(ms)) return '0:00';
-          const totalSec = Math.floor(ms / 1000);
-          const min = Math.floor(totalSec / 60);
-          const sec = totalSec % 60;
-          return `${min}:${sec < 10 ? '0' : ''}${sec}`;
+        const checkCoreAndScreenShare = () => {
+          try {
+            const coreBtn = [...document.querySelectorAll('button')].find((b) =>
+              b.title === 'Awake Friday' || (b.title && b.title.toLowerCase().includes('sleep core'))
+            );
+            if (coreBtn && coreBtn.title === 'Awake Friday') {
+              // Mic is off / disconnected
+              const sharingBtn = [...document.querySelectorAll('button')].find((b) =>
+                b.title === 'Stop Sharing' || b.textContent?.includes('SHARING')
+              );
+              if (sharingBtn) {
+                console.log('[Friday Watchdog] Core mic is disconnected. Automatically stopping screen share...');
+                try {
+                  if (typeof window.__fridayStopScreenShare === 'function') {
+                    window.__fridayStopScreenShare();
+                  }
+                } catch { }
+                sharingBtn.click();
+                window.friday?.hideScreenGlow?.();
+                window.__setInAppScreenGlow?.('hide');
+              }
+            }
+          } catch { }
         };
 
-        const initNowPlayingHUD = () => {
-          if (document.getElementById('friday-now-playing-hud')) return;
+        const observer = new MutationObserver(checkCoreAndScreenShare);
+        if (document.body) {
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'class'] });
+        } else {
+          window.addEventListener('DOMContentLoaded', () => {
+            observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'class'] });
+          });
+        }
+      })();
+    })();
+  </script>
+  <script>
+    // Windows GSMTC / Spotify Native "Now Playing" HUD Component
+    (() => {
+      const formatTime = (ms) => {
+        if (!ms || isNaN(ms)) return '0:00';
+        const totalSec = Math.floor(ms / 1000);
+        const min = Math.floor(totalSec / 60);
+        const sec = totalSec % 60;
+        return `${min}:${sec < 10 ? '0' : ''}${sec}`;
+      };
 
-          const hud = document.createElement('div');
-          hud.id = 'friday-now-playing-hud';
-          hud.className = 'friday-now-playing-hud';
-          hud.innerHTML = `
+      const initNowPlayingHUD = () => {
+        if (document.getElementById('friday-now-playing-hud')) return;
+
+        const hud = document.createElement('div');
+        hud.id = 'friday-now-playing-hud';
+        hud.className = 'friday-now-playing-hud';
+        hud.innerHTML = `
             <div class="friday-np-liquid-glow"></div>
             <div class="friday-np-sheen"></div>
             <div class="friday-now-playing-header">
@@ -302,302 +459,401 @@
             </div>
           `;
 
-          document.body.appendChild(hud);
+        document.body.appendChild(hud);
 
-          const sendControl = (action) => {
-            fetch('/api/media/control', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action }),
-            }).then(r => r.json()).then(data => {
-              if (data && data.ok) window.__updateFridayNowPlaying(data);
-            }).catch(() => {});
-          };
-
-          document.getElementById('friday-media-prev').onclick = () => sendControl('previous');
-          document.getElementById('friday-media-playpause').onclick = () => sendControl('toggle');
-          document.getElementById('friday-media-next').onclick = () => sendControl('next');
+        const sendControl = (action) => {
+          fetch('/api/media/control', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action }),
+          }).then(r => r.json()).then(data => {
+            if (data && data.ok) window.__updateFridayNowPlaying(data);
+          }).catch(() => { });
         };
 
-        window.__updateFridayNowPlaying = (data) => {
-          initNowPlayingHUD();
-          const hud = document.getElementById('friday-now-playing-hud');
-          if (!hud) return;
+        document.getElementById('friday-media-prev').onclick = () => sendControl('previous');
+        document.getElementById('friday-media-playpause').onclick = () => sendControl('toggle');
+        document.getElementById('friday-media-next').onclick = () => sendControl('next');
+      };
 
-          if (!data || !data.ok || !data.title || data.playback_state === 'Closed' || data.playback_state === 'Stopped') {
-            hud.classList.remove('is-visible');
+      window.__updateFridayNowPlaying = (data) => {
+        initNowPlayingHUD();
+        const hud = document.getElementById('friday-now-playing-hud');
+        if (!hud) return;
+
+        if (!data || !data.ok || !data.title || data.playback_state === 'Closed' || data.playback_state === 'Stopped') {
+          hud.classList.remove('is-visible');
+          return;
+        }
+
+        hud.classList.add('is-visible');
+
+        const isPaused = data.playback_state === 'Paused';
+        const isSpotify = (data.source || '').toLowerCase().includes('spotify');
+
+        hud.classList.toggle('is-paused', isPaused);
+
+        const badge = document.getElementById('friday-np-badge');
+        const sourceText = document.getElementById('friday-np-source');
+        const statusText = document.getElementById('friday-np-status');
+        const titleText = document.getElementById('friday-np-title');
+        const artistText = document.getElementById('friday-np-artist');
+        const fill = document.getElementById('friday-np-fill');
+        const posText = document.getElementById('friday-np-pos');
+        const durText = document.getElementById('friday-np-dur');
+        const playPauseIcon = document.getElementById('friday-playpause-icon');
+
+        if (badge) {
+          badge.className = 'friday-now-playing-badge' + (isPaused ? ' is-paused' : (!isSpotify ? ' is-other' : ''));
+        }
+        if (sourceText) sourceText.textContent = (data.source || 'MEDIA').toUpperCase();
+        if (statusText) statusText.textContent = data.playback_state || (isPaused ? 'PAUSED' : 'PLAYING');
+        if (titleText) {
+          titleText.textContent = data.title;
+          titleText.title = data.title;
+        }
+        if (artistText) {
+          artistText.textContent = data.artist || (data.album || data.source);
+          artistText.title = artistText.textContent;
+        }
+
+        const pos = data.position_ms || 0;
+        const dur = data.duration_ms || 0;
+        const percent = dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
+
+        if (fill) fill.style.width = `${percent}%`;
+        if (posText) posText.textContent = formatTime(pos);
+        if (durText) durText.textContent = formatTime(dur);
+
+        if (playPauseIcon) {
+          if (isPaused) {
+            playPauseIcon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>`;
+          } else {
+            playPauseIcon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
+          }
+        }
+      };
+
+      window.addEventListener('DOMContentLoaded', () => {
+        initNowPlayingHUD();
+        fetch('/api/media/now-playing')
+          .then(r => r.json())
+          .then(data => { if (data && data.ok) window.__updateFridayNowPlaying(data); })
+          .catch(() => { });
+      });
+    })();
+  </script>
+  <script>
+    // Pure Black Theme — Animated WebGL background layer removed for optimal performance
+    window.__fridayWakeAurora = function () { };
+    window.__fridaySoftAuroraBackground = false;
+  </script>
+  <script type="module" crossorigin src="/assets/index-BQZJz5n6.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-B1dZnIKy.css">
+  <link rel="stylesheet" href="/assets/friday-minimal.css">
+  <link rel="stylesheet" href="/assets/friday_themes.css">
+  <script src="/assets/friday_audio_effects.js"></script>
+  <script src="/assets/friday_chat_components.js"></script>
+  <style id="friday-inapp-loader-styles">
+    /* React Bits Silk Animated Background */
+    #friday-desktop>.silk-background-container {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+
+    #friday-desktop>.silk-background-container canvas {
+      display: block !important;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .friday-inapp-loader {
+      position: relative;
+      z-index: 30;
+      box-sizing: border-box !important;
+      width: min(1120px, 100%) !important;
+      max-width: none !important;
+      margin: 8px auto 0 !important;
+      padding: 8px 14px 10px !important;
+      border: 1px solid rgba(168, 199, 250, 0.16) !important;
+      border-radius: 14px !important;
+      background: rgba(15, 17, 23, 0.68) !important;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+      -webkit-backdrop-filter: blur(18px) !important;
+      backdrop-filter: blur(18px) !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 7px !important;
+      font-family: 'Plus Jakarta Sans', var(--friday-ui-font), system-ui, -apple-system, sans-serif !important;
+      transition: opacity 0.45s cubic-bezier(0.2, 0, 0, 1), transform 0.45s cubic-bezier(0.2, 0, 0, 1), max-height 0.45s ease, margin 0.45s ease, padding 0.45s ease !important;
+      max-height: 70px;
+      overflow: hidden;
+    }
+
+    .friday-inapp-loader.fade-out {
+      opacity: 0 !important;
+      transform: translateY(-8px) scale(0.99) !important;
+      max-height: 0 !important;
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      border-width: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .friday-inapp-loader .inapp-loader-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 12px;
+    }
+
+    .friday-inapp-loader .m3-pill-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      background: rgba(168, 199, 250, 0.12);
+      border: 1px solid rgba(168, 199, 250, 0.22);
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #a8c7fa;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .friday-inapp-loader .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #a8c7fa;
+      animation: m3PulseDot 1.8s infinite ease-in-out;
+    }
+
+    @keyframes m3PulseDot {
+
+      0%,
+      100% {
+        transform: scale(1);
+        opacity: 0.9;
+      }
+
+      50% {
+        transform: scale(1.35);
+        opacity: 0.4;
+      }
+    }
+
+    .friday-inapp-loader .status-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: #94a3b8;
+      letter-spacing: 0.01em;
+      text-align: right;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .friday-inapp-loader .m3-progress-track {
+      width: 100%;
+      height: 3px;
+      background: rgba(168, 199, 250, 0.14);
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .friday-inapp-loader .m3-progress-indicator {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      background: #a8c7fa;
+      border-radius: 3px;
+      box-shadow: 0 0 10px rgba(168, 199, 250, 0.7);
+      animation: m3Indeterminate 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    @keyframes m3Indeterminate {
+      0% {
+        left: -35%;
+        right: 100%;
+        width: 35%;
+      }
+
+      60% {
+        left: 100%;
+        right: -90%;
+        width: 90%;
+      }
+
+      100% {
+        left: 100%;
+        right: -90%;
+        width: 90%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+
+  <!-- FRIDAY In-App Startup Loading Theme (Integrated natively inside app, zero overlay square) -->
+  <script>
+    (() => {
+      let isMounted = false;
+      const mountInAppLoader = () => {
+        if (isMounted) return;
+        const desktop = document.getElementById('friday-desktop');
+        if (!desktop || document.getElementById('friday-inapp-loader')) return;
+
+        const header = desktop.querySelector('header');
+        const loaderEl = document.createElement('div');
+        loaderEl.id = 'friday-inapp-loader';
+        loaderEl.className = 'friday-inapp-loader';
+        loaderEl.innerHTML = `
+            <div class="inapp-loader-row">
+              <div class="m3-pill-chip">
+                <div class="pill-dot"></div>
+                <span>AI Desktop Assistant</span>
+              </div>
+              <div class="status-label" id="inappStatusText">Starting core services...</div>
+            </div>
+            <div class="m3-progress-track">
+              <div class="m3-progress-indicator"></div>
+            </div>
+          `;
+
+        if (header && header.parentNode) {
+          header.parentNode.insertBefore(loaderEl, header.nextSibling);
+        } else {
+          desktop.insertBefore(loaderEl, desktop.firstChild);
+        }
+        isMounted = true;
+
+        const messages = [
+          "Starting core services...",
+          "Connecting voice & vision...",
+          "Preparing workspace...",
+          "Ready"
+        ];
+        const statusEl = loaderEl.querySelector('#inappStatusText');
+        let msgIndex = 0;
+        let isFadingOut = false;
+        const startTime = Date.now();
+        const MIN_DISPLAY_TIME_MS = 1500;
+
+        const ticker = setInterval(() => {
+          msgIndex++;
+          if (msgIndex < messages.length) {
+            if (statusEl) {
+              statusEl.style.opacity = '0';
+              statusEl.style.transform = 'translateY(2px)';
+              setTimeout(() => {
+                if (statusEl) {
+                  statusEl.textContent = messages[msgIndex];
+                  statusEl.style.opacity = '1';
+                  statusEl.style.transform = 'translateY(0)';
+                }
+              }, 160);
+            }
+          } else {
+            clearInterval(ticker);
+            dismissInAppLoader();
+          }
+        }, 950);
+
+        function dismissInAppLoader() {
+          if (isFadingOut) return;
+          const elapsed = Date.now() - startTime;
+          if (elapsed < MIN_DISPLAY_TIME_MS) {
+            setTimeout(dismissInAppLoader, MIN_DISPLAY_TIME_MS - elapsed);
             return;
           }
-
-          hud.classList.add('is-visible');
-
-          const isPaused = data.playback_state === 'Paused';
-          const isSpotify = (data.source || '').toLowerCase().includes('spotify');
-
-          hud.classList.toggle('is-paused', isPaused);
-
-          const badge = document.getElementById('friday-np-badge');
-          const sourceText = document.getElementById('friday-np-source');
-          const statusText = document.getElementById('friday-np-status');
-          const titleText = document.getElementById('friday-np-title');
-          const artistText = document.getElementById('friday-np-artist');
-          const fill = document.getElementById('friday-np-fill');
-          const posText = document.getElementById('friday-np-pos');
-          const durText = document.getElementById('friday-np-dur');
-          const playPauseIcon = document.getElementById('friday-playpause-icon');
-
-          if (badge) {
-            badge.className = 'friday-now-playing-badge' + (isPaused ? ' is-paused' : (!isSpotify ? ' is-other' : ''));
-          }
-          if (sourceText) sourceText.textContent = (data.source || 'MEDIA').toUpperCase();
-          if (statusText) statusText.textContent = data.playback_state || (isPaused ? 'PAUSED' : 'PLAYING');
-          if (titleText) {
-            titleText.textContent = data.title;
-            titleText.title = data.title;
-          }
-          if (artistText) {
-            artistText.textContent = data.artist || (data.album || data.source);
-            artistText.title = artistText.textContent;
+          isFadingOut = true;
+          clearInterval(ticker);
+          if (statusEl) {
+            statusEl.textContent = 'Ready';
+            statusEl.style.color = '#a8c7fa';
           }
 
-          const pos = data.position_ms || 0;
-          const dur = data.duration_ms || 0;
-          const percent = dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
+          setTimeout(() => {
+            loaderEl.classList.add('fade-out');
+            setTimeout(() => {
+              try { loaderEl.remove(); } catch (e) { loaderEl.style.display = 'none'; }
+            }, 550);
+          }, 400);
+        }
 
-          if (fill) fill.style.width = `${percent}%`;
-          if (posText) posText.textContent = formatTime(pos);
-          if (durText) durText.textContent = formatTime(dur);
+        setTimeout(dismissInAppLoader, 4200);
+      };
 
-          if (playPauseIcon) {
-            if (isPaused) {
-              playPauseIcon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>`;
-            } else {
-              playPauseIcon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
-            }
-          }
-        };
+      const observer = new MutationObserver(() => {
+        if (document.getElementById('friday-desktop')) {
+          mountInAppLoader();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      if (document.readyState !== 'loading') {
+        mountInAppLoader();
+      } else {
+        document.addEventListener('DOMContentLoaded', mountInAppLoader);
+      }
+    })();
+  </script>
 
-        window.addEventListener('DOMContentLoaded', () => {
-          initNowPlayingHUD();
-          fetch('/api/media/now-playing')
-            .then(r => r.json())
-            .then(data => { if (data && data.ok) window.__updateFridayNowPlaying(data); })
-            .catch(() => {});
-        });
-      })();
-    </script>
-    <script>
-      // SoftAurora adapted from the supplied React Bits component.  This is a
-      // native WebGL port because this packaged build has no editable React
-      // source tree (or OGL dependency) to import from.
-      (() => {
-        const vertexShader = `
-          attribute vec2 position;
-          void main() { gl_Position = vec4(position, 0.0, 1.0); }
-        `;
-        const fragmentShader = `
-          precision highp float;
-          uniform float uTime; uniform vec3 uResolution; uniform float uSpeed;
-          uniform float uScale; uniform float uBrightness; uniform vec3 uColor1;
-          uniform vec3 uColor2; uniform float uNoiseFreq; uniform float uNoiseAmp;
-          uniform float uBandHeight; uniform float uBandSpread; uniform float uOctaveDecay;
-          uniform float uLayerOffset; uniform float uColorSpeed; uniform vec2 uMouse;
-          uniform float uMouseInfluence; uniform bool uEnableMouse;
-          #define TAU 6.28318
-          vec3 gradientHash(vec3 p) {
-            p=vec3(dot(p,vec3(127.1,311.7,234.6)),dot(p,vec3(269.5,183.3,198.3)),dot(p,vec3(169.5,283.3,156.9)));
-            vec3 h=fract(sin(p)*43758.5453123); float phi=acos(2.0*h.x-1.0); float theta=TAU*h.y;
-            return vec3(cos(theta)*sin(phi),sin(theta)*sin(phi),cos(phi));
-          }
-          float quinticSmooth(float t) { float t2=t*t; float t3=t*t2; return 6.0*t3*t2-15.0*t2*t2+10.0*t3; }
-          vec3 cosineGradient(float t,vec3 a,vec3 b,vec3 c,vec3 d) { return a+b*cos(TAU*(c*t+d)); }
-          float perlin3D(float amplitude,float frequency,float px,float py,float pz) {
-            float x=px*frequency,y=py*frequency; float fx=floor(x),fy=floor(y),fz=floor(pz);
-            float cx=ceil(x),cy=ceil(y),cz=ceil(pz);
-            vec3 g000=gradientHash(vec3(fx,fy,fz)),g100=gradientHash(vec3(cx,fy,fz));
-            vec3 g010=gradientHash(vec3(fx,cy,fz)),g110=gradientHash(vec3(cx,cy,fz));
-            vec3 g001=gradientHash(vec3(fx,fy,cz)),g101=gradientHash(vec3(cx,fy,cz));
-            vec3 g011=gradientHash(vec3(fx,cy,cz)),g111=gradientHash(vec3(cx,cy,cz));
-            float d000=dot(g000,vec3(x-fx,y-fy,pz-fz)),d100=dot(g100,vec3(x-cx,y-fy,pz-fz));
-            float d010=dot(g010,vec3(x-fx,y-cy,pz-fz)),d110=dot(g110,vec3(x-cx,y-cy,pz-fz));
-            float d001=dot(g001,vec3(x-fx,y-fy,pz-cz)),d101=dot(g101,vec3(x-cx,y-fy,pz-cz));
-            float d011=dot(g011,vec3(x-fx,y-cy,pz-cz)),d111=dot(g111,vec3(x-cx,y-cy,pz-cz));
-            float sx=quinticSmooth(x-fx),sy=quinticSmooth(y-fy),sz=quinticSmooth(pz-fz);
-            float lx00=mix(d000,d100,sx),lx10=mix(d010,d110,sx),lx01=mix(d001,d101,sx),lx11=mix(d011,d111,sx);
-            return amplitude*mix(mix(lx00,lx10,sy),mix(lx01,lx11,sy),sz);
-          }
-          float auroraGlow(float t,vec2 shift) {
-            vec2 uv=gl_FragCoord.xy/uResolution.y+shift; float noiseVal=0.0,freq=uNoiseFreq,amp=uNoiseAmp; vec2 samplePos=uv*uScale;
-            for(float i=0.0;i<3.0;i+=1.0){noiseVal+=perlin3D(amp,freq,samplePos.x,samplePos.y,t);amp*=uOctaveDecay;freq*=2.0;}
-            float yBand=uv.y*10.0-uBandHeight*10.0;
-            return 0.3*max(exp(uBandSpread*(1.0-1.1*abs(noiseVal+yBand))),0.0);
-          }
-          void main() {
-            vec2 uv=gl_FragCoord.xy/uResolution.xy; float t=uSpeed*0.4*uTime;
-            vec2 shift=uEnableMouse?(uMouse-0.5)*uMouseInfluence:vec2(0.0); vec3 col=vec3(0.0);
-            col+=0.99*auroraGlow(t,shift)*cosineGradient(uv.x+uTime*uSpeed*0.2*uColorSpeed,vec3(0.5),vec3(0.5),vec3(1.0),vec3(0.3,0.20,0.20))*uColor1;
-            col+=0.99*auroraGlow(t+uLayerOffset,shift)*cosineGradient(uv.x+uTime*uSpeed*0.1*uColorSpeed,vec3(0.5),vec3(0.5),vec3(2.0,1.0,0.0),vec3(0.5,0.20,0.25))*uColor2;
-            col*=uBrightness; gl_FragColor=vec4(col,clamp(length(col),0.0,1.0));
-          }
-        `;
+  <!-- FRIDAY High-Speed Project & Workspace Quick Open HUD (Ctrl+P) -->
+  <script>
+    (() => {
+      let isQuickOpenOpen = false;
+      let selectedIndex = 0;
+      let currentResults = [];
+      let currentFilter = 'all';
+      let searchDebounceTimer = null;
+      let indexStats = { files: 0, folders: 0, symbols: 0, roots: [], status: 'READY' };
 
-        const compile = (gl, type, source) => {
-          const shader = gl.createShader(type);
-          gl.shaderSource(shader, source); gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-          return shader;
-        };
-        const hexToVec3 = (hex) => [0, 2, 4].map((offset) => parseInt(hex.slice(1 + offset, 3 + offset), 16) / 255);
+      const escapeHtml = (str) => {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      };
 
-        const startSoftAurora = () => {
-          const desktop = document.getElementById('friday-desktop');
-          if (!desktop || window.__fridaySoftAurora) return Boolean(desktop);
-          try {
-            const container = document.createElement('div');
-            container.className = 'soft-aurora-container';
-            const canvas = document.createElement('canvas');
-            container.appendChild(canvas);
-            desktop.insertBefore(container, desktop.firstChild);
-            // A dedicated speech-only layer sits above the aurora. It never
-            // receives pointer events, so every visible control remains fully
-            // clickable while the voice animation is active.
-            const voiceWave = document.createElement('div');
-            Object.assign(voiceWave.style, {
-              position: 'absolute', inset: '0', zIndex: '2', overflow: 'hidden',
-              pointerEvents: 'none', opacity: '0', transition: 'opacity 450ms ease',
-            });
-            const waveRibbon = document.createElement('div');
-            Object.assign(waveRibbon.style, {
-              position: 'absolute', left: '-30%', bottom: '-30%', width: '160%', height: '72%',
-              borderRadius: '50%', filter: 'blur(32px)', opacity: '0.75',
-              background: 'radial-gradient(ellipse at center, rgba(139,92,246,0.30) 0%, rgba(34,211,238,0.15) 34%, transparent 70%)',
-            });
-            voiceWave.appendChild(waveRibbon);
-            desktop.insertBefore(voiceWave, container.nextSibling);
-            const waveMotion = waveRibbon.animate([
-              { transform: 'translate3d(-8%, 8%, 0) scale(1.0, 0.82) rotate(-4deg)' },
-              { transform: 'translate3d(7%, -7%, 0) scale(1.12, 1.0) rotate(4deg)' },
-              { transform: 'translate3d(-8%, 8%, 0) scale(1.0, 0.82) rotate(-4deg)' },
-            ], { duration: 3800, iterations: Infinity, easing: 'ease-in-out' });
-            waveMotion.pause();
-            const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false });
-            if (!gl) throw new Error('WebGL is unavailable');
-            const program = gl.createProgram();
-            gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexShader));
-            gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentShader));
-            gl.linkProgram(program);
-            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-            gl.useProgram(program);
-            const buffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-            const position = gl.getAttribLocation(program, 'position');
-            gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-            const uniform = (name) => gl.getUniformLocation(program, name);
-            const u = Object.fromEntries(['uTime','uResolution','uSpeed','uScale','uBrightness','uColor1','uColor2','uNoiseFreq','uNoiseAmp','uBandHeight','uBandSpread','uOctaveDecay','uLayerOffset','uColorSpeed','uMouse','uMouseInfluence','uEnableMouse'].map((name) => [name, uniform(name)]));
-            gl.uniform1f(u.uSpeed, 0.6); gl.uniform1f(u.uScale, 1.5); gl.uniform1f(u.uBrightness, 1.08);
-            gl.uniform3fv(u.uColor1, hexToVec3('#8fd7ff')); gl.uniform3fv(u.uColor2, hexToVec3('#bb72ff'));
-            gl.uniform1f(u.uNoiseFreq, 2.5); gl.uniform1f(u.uNoiseAmp, 1.0); gl.uniform1f(u.uBandHeight, 0.5);
-            gl.uniform1f(u.uBandSpread, 1.0); gl.uniform1f(u.uOctaveDecay, 0.1); gl.uniform1f(u.uLayerOffset, 0.0);
-            gl.uniform1f(u.uColorSpeed, 1.0); gl.uniform1f(u.uMouseInfluence, 0.25); gl.uniform1i(u.uEnableMouse, 0);
-            const currentMouse = [0.5, 0.5], targetMouse = [0.5, 0.5];
-            // The bundled React UI marks the central voice control purple while
-            // FRIDAY is speaking.  Mirror that state here so the background
-            // has a deliberate response to speech without any pointer input.
-            let speaking = false;
-            const refreshSpeakingState = () => {
-              const voiceControl = [...desktop.querySelectorAll('button')]
-                .find((button) => button.title === 'Sleep core');
-              speaking = Boolean(voiceControl?.className.includes('bg-purple-500/90'));
-              voiceWave.style.opacity = speaking ? '1' : '0';
-              if (speaking) waveMotion.play(); else waveMotion.pause();
-            };
-            const speechObserver = new MutationObserver(refreshSpeakingState);
-            speechObserver.observe(desktop, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
-            refreshSpeakingState();
-            const resize = () => {
-              const ratio = Math.min(window.devicePixelRatio || 1, 1.5), rect = desktop.getBoundingClientRect();
-              canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
-              gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform3f(u.uResolution, canvas.width, canvas.height, canvas.width / canvas.height);
-            };
-            window.addEventListener('resize', resize); resize();
-            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            const render = (time) => {
-              if (speaking) {
-                // Create a gentle, looping sweep while the voice is playing.
-                // This replaces the need to move or hover the mouse to stir
-                // the aurora.
-                targetMouse[0] = 0.5 + Math.sin(time * 0.00135) * 0.19;
-                targetMouse[1] = 0.48 + Math.cos(time * 0.0018) * 0.12;
-              }
-              currentMouse[0] += 0.05 * (targetMouse[0] - currentMouse[0]); currentMouse[1] += 0.05 * (targetMouse[1] - currentMouse[1]);
-              gl.uniform1i(u.uEnableMouse, speaking ? 1 : 0);
-              gl.uniform1f(u.uTime, reducedMotion ? 0 : time * 0.001 * (speaking ? 2.1 : 1)); gl.uniform2fv(u.uMouse, currentMouse); gl.drawArrays(gl.TRIANGLES, 0, 3);
-              requestAnimationFrame(render);
-            };
-            window.__fridaySoftAurora = true; requestAnimationFrame(render);
-          } catch (error) { console.warn('[FRIDAY] SoftAurora could not start:', error); }
-          return true;
-        };
-        window.addEventListener('DOMContentLoaded', () => {
-          const observer = new MutationObserver(() => { if (startSoftAurora()) observer.disconnect(); });
-          observer.observe(document.body, { childList: true, subtree: true }); startSoftAurora();
-        });
-      })();
-    </script>
-    <script type="module" crossorigin src="/assets/index-BQZJz5n6.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-B1dZnIKy.css">
-    <link rel="stylesheet" href="/assets/friday-minimal.css">
-  </head>
-  <body>
-    <div id="root"></div>
-  
-    <!-- FRIDAY High-Speed Project & Workspace Quick Open HUD (Ctrl+P) -->
-    <script>
-      (() => {
-        let isQuickOpenOpen = false;
-        let selectedIndex = 0;
-        let currentResults = [];
-        let currentFilter = 'all';
-        let searchDebounceTimer = null;
-        let indexStats = { files: 0, folders: 0, symbols: 0, roots: [], status: 'READY' };
+      const highlightMatches = (text, query) => {
+        if (!query || !text) return escapeHtml(text);
+        const escapedText = escapeHtml(text);
+        const escapedQuery = escapeHtml(query).trim();
+        if (!escapedQuery) return escapedText;
+        try {
+          const regex = new RegExp('(' + escapedQuery.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\</body>') + ')', 'gi');
+          return escapedText.replace(regex, '<mark class="friday-qo-match">$1</mark>');
+        } catch {
+          return escapedText;
+        }
+      };
 
-        const escapeHtml = (str) => {
-          if (!str) return '';
-          return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-        };
+      const formatSize = (bytes) => {
+        if (!bytes || bytes <= 0) return '';
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+      };
 
-        const highlightMatches = (text, query) => {
-          if (!query || !text) return escapeHtml(text);
-          const escapedText = escapeHtml(text);
-          const escapedQuery = escapeHtml(query).trim();
-          if (!escapedQuery) return escapedText;
-          try {
-            const regex = new RegExp('(' + escapedQuery.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\</body>') + ')', 'gi');
-            return escapedText.replace(regex, '<mark class="friday-qo-match">$1</mark>');
-          } catch {
-            return escapedText;
-          }
-        };
+      const initQuickOpenUI = () => {
+        if (document.getElementById('friday-quick-open-modal')) return;
 
-        const formatSize = (bytes) => {
-          if (!bytes || bytes <= 0) return '';
-          if (bytes < 1024) return bytes + ' B';
-          if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-          return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-        };
-
-        const initQuickOpenUI = () => {
-          if (document.getElementById('friday-quick-open-modal')) return;
-
-          const modal = document.createElement('div');
-          modal.id = 'friday-quick-open-modal';
-          modal.className = 'friday-quick-open-modal';
-          modal.innerHTML = `
+        const modal = document.createElement('div');
+        modal.id = 'friday-quick-open-modal';
+        modal.className = 'friday-quick-open-modal';
+        modal.innerHTML = `
             <div class="friday-qo-backdrop" id="friday-qo-backdrop"></div>
             <div class="friday-qo-card">
               <div class="friday-qo-glow"></div>
@@ -667,249 +923,249 @@
             </div>
           `;
 
-          document.body.appendChild(modal);
+        document.body.appendChild(modal);
 
-          const input = document.getElementById('friday-qo-input');
-          const clearBtn = document.getElementById('friday-qo-clear');
-          const backdrop = document.getElementById('friday-qo-backdrop');
-          const filterChips = document.querySelectorAll('.friday-qo-chip');
-          const rebuildBtn = document.getElementById('friday-qo-rebuild-btn');
+        const input = document.getElementById('friday-qo-input');
+        const clearBtn = document.getElementById('friday-qo-clear');
+        const backdrop = document.getElementById('friday-qo-backdrop');
+        const filterChips = document.querySelectorAll('.friday-qo-chip');
+        const rebuildBtn = document.getElementById('friday-qo-rebuild-btn');
 
-          backdrop.onclick = () => closeQuickOpen();
-          clearBtn.onclick = () => {
-            input.value = '';
-            input.focus();
-            performSearch('');
-          };
-
-          filterChips.forEach(chip => {
-            chip.onclick = () => {
-              filterChips.forEach(c => c.classList.remove('is-active'));
-              chip.classList.add('is-active');
-              currentFilter = chip.dataset.filter;
-              performSearch(input.value);
-            };
-          });
-
-          rebuildBtn.onclick = () => {
-            rebuildBtn.disabled = true;
-            fetch('/api/index/rebuild', { method: 'POST' })
-              .then(r => r.json())
-              .then(data => {
-                const statusText = document.getElementById('friday-qo-status-text');
-                if (statusText) statusText.textContent = 'Rebuilding index in background...';
-              })
-              .catch(() => {})
-              .finally(() => { setTimeout(() => { rebuildBtn.disabled = false; }, 3000); });
-          };
-
-          input.addEventListener('input', (e) => {
-            const val = e.target.value;
-            clearTimeout(searchDebounceTimer);
-            searchDebounceTimer = setTimeout(() => {
-              performSearch(val);
-            }, 60);
-          });
-
-          input.addEventListener('keydown', handleKeydown);
-        };
-
-        const handleKeydown = (e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            closeQuickOpen();
-            return;
-          }
-
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            if (currentResults.length === 0) return;
-            selectedIndex = (selectedIndex + 1) % currentResults.length;
-            renderActiveSelection();
-            return;
-          }
-
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            if (currentResults.length === 0) return;
-            selectedIndex = (selectedIndex - 1 + currentResults.length) % currentResults.length;
-            renderActiveSelection();
-            return;
-          }
-
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            if (currentResults.length > 0 && currentResults[selectedIndex]) {
-              const item = currentResults[selectedIndex];
-              const useVsCode = e.ctrlKey || e.metaKey;
-              openItem(item, useVsCode);
-            }
-            return;
-          }
-
-          if (e.key === 'Tab') {
-            e.preventDefault();
-            const filters = ['all', 'files', 'folders', 'symbols', 'content', 'recent'];
-            const curIdx = filters.indexOf(currentFilter);
-            const nextIdx = e.shiftKey ? (curIdx - 1 + filters.length) % filters.length : (curIdx + 1) % filters.length;
-            const nextFilter = filters[nextIdx];
-            const chip = document.querySelector(`.friday-qo-chip[data-filter="${nextFilter}"]`);
-            if (chip) chip.click();
-            return;
-          }
-        };
-
-        const openQuickOpen = () => {
-          initQuickOpenUI();
-          const modal = document.getElementById('friday-quick-open-modal');
-          const input = document.getElementById('friday-qo-input');
-          if (!modal || !input) return;
-
-          modal.classList.add('is-open');
-          isQuickOpenOpen = true;
+        backdrop.onclick = () => closeQuickOpen();
+        clearBtn.onclick = () => {
           input.value = '';
-          selectedIndex = 0;
           input.focus();
-
-          // Refresh index status & show initial recent items
-          fetchIndexStatus();
           performSearch('');
         };
 
-        const closeQuickOpen = () => {
-          const modal = document.getElementById('friday-quick-open-modal');
-          if (!modal) return;
-          modal.classList.remove('is-open');
-          isQuickOpenOpen = false;
-        };
+        filterChips.forEach(chip => {
+          chip.onclick = () => {
+            filterChips.forEach(c => c.classList.remove('is-active'));
+            chip.classList.add('is-active');
+            currentFilter = chip.dataset.filter;
+            performSearch(input.value);
+          };
+        });
 
-        const toggleQuickOpen = () => {
-          if (isQuickOpenOpen) closeQuickOpen();
-          else openQuickOpen();
-        };
-
-        const fetchIndexStatus = () => {
-          fetch('/api/index/status')
+        rebuildBtn.onclick = () => {
+          rebuildBtn.disabled = true;
+          fetch('/api/index/rebuild', { method: 'POST' })
             .then(r => r.json())
             .then(data => {
-              if (data && data.ok) {
-                window.__updateFridayIndexStatus(data);
-              }
+              const statusText = document.getElementById('friday-qo-status-text');
+              if (statusText) statusText.textContent = 'Rebuilding index in background...';
             })
-            .catch(() => {});
+            .catch(() => { })
+            .finally(() => { setTimeout(() => { rebuildBtn.disabled = false; }, 3000); });
         };
 
-        window.__updateFridayIndexStatus = (statusData) => {
-          if (!statusData) return;
-          indexStats = { ...indexStats, ...statusData };
-          const dot = document.getElementById('friday-qo-status-dot');
-          const text = document.getElementById('friday-qo-status-text');
-          const progressWrap = document.getElementById('friday-qo-progress-wrap');
+        input.addEventListener('input', (e) => {
+          const val = e.target.value;
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = setTimeout(() => {
+            performSearch(val);
+          }, 60);
+        });
 
-          const isIndexing = statusData.status === 'INDEXING';
-          if (dot) dot.className = 'friday-qo-status-dot' + (isIndexing ? ' is-indexing' : ' is-ready');
-          if (text) {
-            const rootCount = statusData.roots ? statusData.roots.length : 4;
-            text.textContent = `● ${statusData.status || 'READY'} — ${(statusData.files || 0).toLocaleString()} files • ${(statusData.symbols || 0).toLocaleString()} symbols across ${rootCount} roots`;
+        input.addEventListener('keydown', handleKeydown);
+      };
+
+      const handleKeydown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeQuickOpen();
+          return;
+        }
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (currentResults.length === 0) return;
+          selectedIndex = (selectedIndex + 1) % currentResults.length;
+          renderActiveSelection();
+          return;
+        }
+
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (currentResults.length === 0) return;
+          selectedIndex = (selectedIndex - 1 + currentResults.length) % currentResults.length;
+          renderActiveSelection();
+          return;
+        }
+
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (currentResults.length > 0 && currentResults[selectedIndex]) {
+            const item = currentResults[selectedIndex];
+            const useVsCode = e.ctrlKey || e.metaKey;
+            openItem(item, useVsCode);
           }
-          if (progressWrap) {
-            progressWrap.style.display = isIndexing ? 'block' : 'none';
-          }
-        };
+          return;
+        }
 
-        window.__updateFridayIndexProgress = (prog) => {
-          const progressWrap = document.getElementById('friday-qo-progress-wrap');
-          const fill = document.getElementById('friday-qo-progress-fill');
-          const text = document.getElementById('friday-qo-progress-text');
-          if (progressWrap) progressWrap.style.display = 'block';
-          if (text) text.textContent = `INDEXING ${(prog.root || 'WORKSPACE').toUpperCase()}: ${(prog.files || 0).toLocaleString()} files scanned...`;
-        };
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const filters = ['all', 'files', 'folders', 'symbols', 'content', 'recent'];
+          const curIdx = filters.indexOf(currentFilter);
+          const nextIdx = e.shiftKey ? (curIdx - 1 + filters.length) % filters.length : (curIdx + 1) % filters.length;
+          const nextFilter = filters[nextIdx];
+          const chip = document.querySelector(`.friday-qo-chip[data-filter="${nextFilter}"]`);
+          if (chip) chip.click();
+          return;
+        }
+      };
 
-        const performSearch = (query) => {
-          const q = (query || '').trim();
-          const resultsContainer = document.getElementById('friday-qo-results');
-          if (!resultsContainer) return;
+      const openQuickOpen = () => {
+        initQuickOpenUI();
+        const modal = document.getElementById('friday-quick-open-modal');
+        const input = document.getElementById('friday-qo-input');
+        if (!modal || !input) return;
 
-          let typeParam = currentFilter;
-          if (!q && currentFilter === 'all') typeParam = 'recent';
+        modal.classList.add('is-open');
+        isQuickOpenOpen = true;
+        input.value = '';
+        selectedIndex = 0;
+        input.focus();
 
-          const url = `/api/index/search?q=${encodeURIComponent(q)}&type=${typeParam}&limit=40`;
+        // Refresh index status & show initial recent items
+        fetchIndexStatus();
+        performSearch('');
+      };
 
-          fetch(url)
-            .then(r => r.json())
-            .then(data => {
-              if (!data || !data.ok) return;
+      const closeQuickOpen = () => {
+        const modal = document.getElementById('friday-quick-open-modal');
+        if (!modal) return;
+        modal.classList.remove('is-open');
+        isQuickOpenOpen = false;
+      };
 
-              let list = [];
-              if (Array.isArray(data.results)) {
-                list = data.results;
-              } else if (data.results && typeof data.results === 'object') {
-                const r = data.results;
-                list = [
-                  ...(r.files || []),
-                  ...(r.symbols || []),
-                  ...(r.folders || []),
-                  ...(r.content || [])
-                ];
-              }
+      const toggleQuickOpen = () => {
+        if (isQuickOpenOpen) closeQuickOpen();
+        else openQuickOpen();
+      };
 
-              currentResults = list;
-              selectedIndex = 0;
-              renderResults(list, q);
-            })
-            .catch(() => {});
-        };
+      const fetchIndexStatus = () => {
+        fetch('/api/index/status')
+          .then(r => r.json())
+          .then(data => {
+            if (data && data.ok) {
+              window.__updateFridayIndexStatus(data);
+            }
+          })
+          .catch(() => { });
+      };
 
-        const renderResults = (list, query) => {
-          const container = document.getElementById('friday-qo-results');
-          if (!container) return;
+      window.__updateFridayIndexStatus = (statusData) => {
+        if (!statusData) return;
+        indexStats = { ...indexStats, ...statusData };
+        const dot = document.getElementById('friday-qo-status-dot');
+        const text = document.getElementById('friday-qo-status-text');
+        const progressWrap = document.getElementById('friday-qo-progress-wrap');
 
-          if (!list || list.length === 0) {
-            container.innerHTML = `
+        const isIndexing = statusData.status === 'INDEXING';
+        if (dot) dot.className = 'friday-qo-status-dot' + (isIndexing ? ' is-indexing' : ' is-ready');
+        if (text) {
+          const rootCount = statusData.roots ? statusData.roots.length : 4;
+          text.textContent = `● ${statusData.status || 'READY'} — ${(statusData.files || 0).toLocaleString()} files • ${(statusData.symbols || 0).toLocaleString()} symbols across ${rootCount} roots`;
+        }
+        if (progressWrap) {
+          progressWrap.style.display = isIndexing ? 'block' : 'none';
+        }
+      };
+
+      window.__updateFridayIndexProgress = (prog) => {
+        const progressWrap = document.getElementById('friday-qo-progress-wrap');
+        const fill = document.getElementById('friday-qo-progress-fill');
+        const text = document.getElementById('friday-qo-progress-text');
+        if (progressWrap) progressWrap.style.display = 'block';
+        if (text) text.textContent = `INDEXING ${(prog.root || 'WORKSPACE').toUpperCase()}: ${(prog.files || 0).toLocaleString()} files scanned...`;
+      };
+
+      const performSearch = (query) => {
+        const q = (query || '').trim();
+        const resultsContainer = document.getElementById('friday-qo-results');
+        if (!resultsContainer) return;
+
+        let typeParam = currentFilter;
+        if (!q && currentFilter === 'all') typeParam = 'recent';
+
+        const url = `/api/index/search?q=${encodeURIComponent(q)}&type=${typeParam}&limit=40`;
+
+        fetch(url)
+          .then(r => r.json())
+          .then(data => {
+            if (!data || !data.ok) return;
+
+            let list = [];
+            if (Array.isArray(data.results)) {
+              list = data.results;
+            } else if (data.results && typeof data.results === 'object') {
+              const r = data.results;
+              list = [
+                ...(r.files || []),
+                ...(r.symbols || []),
+                ...(r.folders || []),
+                ...(r.content || [])
+              ];
+            }
+
+            currentResults = list;
+            selectedIndex = 0;
+            renderResults(list, q);
+          })
+          .catch(() => { });
+      };
+
+      const renderResults = (list, query) => {
+        const container = document.getElementById('friday-qo-results');
+        if (!container) return;
+
+        if (!list || list.length === 0) {
+          container.innerHTML = `
               <div class="friday-qo-empty-state">
                 <div class="friday-qo-empty-icon">🔍</div>
                 <div class="friday-qo-empty-title">No matching indexed items</div>
                 <div class="friday-qo-empty-sub">No files, folders, or code symbols matched "${escapeHtml(query)}". Try a partial or fuzzy search.</div>
               </div>
             `;
-            return;
+          return;
+        }
+
+        let html = '';
+        list.forEach((item, idx) => {
+          const isSelected = idx === selectedIndex;
+          const type = item.type || (item.file_count !== undefined ? 'folder' : 'file');
+
+          let iconSvg = '';
+          let typeBadge = '';
+          let titleText = item.name || '';
+          let subText = item.relative_path || item.absolute_path || '';
+          let rightInfo = '';
+
+          if (type === 'symbol') {
+            const symType = item.symbol_type || 'symbol';
+            iconSvg = `<span class="friday-qo-item-badge badge-symbol">${symType === 'class' ? 'CLASS' : (symType.includes('async') ? 'ASYNC' : 'FUNC')}</span>`;
+            titleText = item.name + (item.signature ? ` <span class="friday-qo-sym-sig">${escapeHtml(item.signature)}</span>` : '');
+            subText = `${item.file_name}:${item.line_number} — ${item.relative_path || ''}`;
+            rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Project')}</span>`;
+          } else if (type === 'folder') {
+            iconSvg = `<span class="friday-qo-item-badge badge-folder">📁</span>`;
+            subText = item.relative_path || item.absolute_path;
+            rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Root')}</span>`;
+          } else if (type === 'content') {
+            iconSvg = `<span class="friday-qo-item-badge badge-content">CODE</span>`;
+            const snippet = item.matches && item.matches[0] ? `L${item.matches[0].line}: ${item.matches[0].text}` : '';
+            subText = `${item.relative_path} — ${snippet}`;
+            rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.matches ? item.matches.length + ' matches' : 'Code')}</span>`;
+          } else {
+            // File
+            const ext = (item.extension || path.extname(item.name || '')).replace('.', '').toUpperCase() || 'FILE';
+            iconSvg = `<span class="friday-qo-item-badge badge-file">${escapeHtml(ext)}</span>`;
+            subText = item.relative_path || item.absolute_path;
+            rightInfo = `<span class="friday-qo-size-tag">${formatSize(item.size)}</span><span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Root')}</span>`;
           }
 
-          let html = '';
-          list.forEach((item, idx) => {
-            const isSelected = idx === selectedIndex;
-            const type = item.type || (item.file_count !== undefined ? 'folder' : 'file');
-            
-            let iconSvg = '';
-            let typeBadge = '';
-            let titleText = item.name || '';
-            let subText = item.relative_path || item.absolute_path || '';
-            let rightInfo = '';
-
-            if (type === 'symbol') {
-              const symType = item.symbol_type || 'symbol';
-              iconSvg = `<span class="friday-qo-item-badge badge-symbol">${symType === 'class' ? 'CLASS' : (symType.includes('async') ? 'ASYNC' : 'FUNC')}</span>`;
-              titleText = item.name + (item.signature ? ` <span class="friday-qo-sym-sig">${escapeHtml(item.signature)}</span>` : '');
-              subText = `${item.file_name}:${item.line_number} — ${item.relative_path || ''}`;
-              rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Project')}</span>`;
-            } else if (type === 'folder') {
-              iconSvg = `<span class="friday-qo-item-badge badge-folder">📁</span>`;
-              subText = item.relative_path || item.absolute_path;
-              rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Root')}</span>`;
-            } else if (type === 'content') {
-              iconSvg = `<span class="friday-qo-item-badge badge-content">CODE</span>`;
-              const snippet = item.matches && item.matches[0] ? `L${item.matches[0].line}: ${item.matches[0].text}` : '';
-              subText = `${item.relative_path} — ${snippet}`;
-              rightInfo = `<span class="friday-qo-root-tag">${escapeHtml(item.matches ? item.matches.length + ' matches' : 'Code')}</span>`;
-            } else {
-              // File
-              const ext = (item.extension || path.extname(item.name || '')).replace('.', '').toUpperCase() || 'FILE';
-              iconSvg = `<span class="friday-qo-item-badge badge-file">${escapeHtml(ext)}</span>`;
-              subText = item.relative_path || item.absolute_path;
-              rightInfo = `<span class="friday-qo-size-tag">${formatSize(item.size)}</span><span class="friday-qo-root-tag">${escapeHtml(item.root_name || 'Root')}</span>`;
-            }
-
-            html += `
+          html += `
               <div class="friday-qo-item ${isSelected ? 'is-selected' : ''}" data-index="${idx}">
                 <div class="friday-qo-item-icon">${iconSvg}</div>
                 <div class="friday-qo-item-main">
@@ -919,696 +1175,1259 @@
                 <div class="friday-qo-item-right">${rightInfo}</div>
               </div>
             `;
-          });
-
-          container.innerHTML = html;
-
-          // Click handlers
-          container.querySelectorAll('.friday-qo-item').forEach(el => {
-            el.onclick = (e) => {
-              const idx = parseInt(el.dataset.index, 10);
-              selectedIndex = idx;
-              renderActiveSelection();
-              const item = currentResults[idx];
-              if (item) openItem(item, e.ctrlKey || e.metaKey);
-            };
-          });
-
-          renderActiveSelection();
-        };
-
-        const renderActiveSelection = () => {
-          const container = document.getElementById('friday-qo-results');
-          if (!container) return;
-          const items = container.querySelectorAll('.friday-qo-item');
-          items.forEach((el, idx) => {
-            el.classList.toggle('is-selected', idx === selectedIndex);
-          });
-          const activeEl = items[selectedIndex];
-          if (activeEl) {
-            activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          }
-        };
-
-        const openItem = (item, inVsCode = false) => {
-          if (!item) return;
-          const targetPath = item.absolute_path || item.file_path || item.path;
-          if (!targetPath) return;
-
-          const appName = inVsCode ? 'Visual Studio Code' : (item.extension && ['.py', '.js', '.ts', '.json', '.cjs'].includes(item.extension) ? 'Visual Studio Code' : null);
-
-          fetch('/api/index/open', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path: targetPath, application: appName })
-          }).then(r => r.json()).then(res => {
-            closeQuickOpen();
-          }).catch(() => {});
-        };
-
-        // Keyboard Shortcut: Ctrl+P / Ctrl+Shift+F
-        window.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || (e.shiftKey && (e.key === 'f' || e.key === 'F')))) {
-            e.preventDefault();
-            toggleQuickOpen();
-          }
         });
 
-        // Add Search Trigger in Header
-        const attachHeaderSearchTrigger = () => {
-          const header = document.querySelector('#friday-desktop > header > div:last-child');
-          if (!header || document.getElementById('friday-header-search-btn')) return;
+        container.innerHTML = html;
 
-          const btn = document.createElement('button');
-          btn.id = 'friday-header-search-btn';
-          btn.className = 'friday-header-search-btn';
-          btn.title = 'Quick Open Workspace (Ctrl+P)';
-          btn.innerHTML = `
+        // Click handlers
+        container.querySelectorAll('.friday-qo-item').forEach(el => {
+          el.onclick = (e) => {
+            const idx = parseInt(el.dataset.index, 10);
+            selectedIndex = idx;
+            renderActiveSelection();
+            const item = currentResults[idx];
+            if (item) openItem(item, e.ctrlKey || e.metaKey);
+          };
+        });
+
+        renderActiveSelection();
+      };
+
+      const renderActiveSelection = () => {
+        const container = document.getElementById('friday-qo-results');
+        if (!container) return;
+        const items = container.querySelectorAll('.friday-qo-item');
+        items.forEach((el, idx) => {
+          el.classList.toggle('is-selected', idx === selectedIndex);
+        });
+        const activeEl = items[selectedIndex];
+        if (activeEl) {
+          activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      };
+
+      const openItem = (item, inVsCode = false) => {
+        if (!item) return;
+        const targetPath = item.absolute_path || item.file_path || item.path;
+        if (!targetPath) return;
+
+        const appName = inVsCode ? 'Visual Studio Code' : (item.extension && ['.py', '.js', '.ts', '.json', '.cjs'].includes(item.extension) ? 'Visual Studio Code' : null);
+
+        fetch('/api/index/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: targetPath, application: appName })
+        }).then(r => r.json()).then(res => {
+          closeQuickOpen();
+        }).catch(() => { });
+      };
+
+      // Keyboard Shortcut: Ctrl+P / Ctrl+Shift+F
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || (e.shiftKey && (e.key === 'f' || e.key === 'F')))) {
+          e.preventDefault();
+          toggleQuickOpen();
+        }
+      });
+
+      // Add Search Trigger in Header
+      const attachHeaderSearchTrigger = () => {
+        const header = document.querySelector('#friday-desktop > header > div:last-child');
+        if (!header || document.getElementById('friday-header-search-btn')) return;
+
+        const btn = document.createElement('button');
+        btn.id = 'friday-header-search-btn';
+        btn.className = 'friday-header-search-btn';
+        btn.title = 'Quick Open Workspace (Ctrl+P)';
+        btn.innerHTML = `
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <span>SEARCH</span>
             <kbd>Ctrl+P</kbd>
           `;
-          btn.onclick = () => openQuickOpen();
-          header.insertBefore(btn, header.firstChild);
-        };
+        btn.onclick = () => openQuickOpen();
+        header.insertBefore(btn, header.firstChild);
+      };
 
-        window.addEventListener('DOMContentLoaded', () => {
-          initQuickOpenUI();
-          fetchIndexStatus();
-          attachHeaderSearchTrigger();
-          const obs = new MutationObserver(attachHeaderSearchTrigger);
-          obs.observe(document.body, { childList: true, subtree: true });
-        });
+      window.addEventListener('DOMContentLoaded', () => {
+        initQuickOpenUI();
+        fetchIndexStatus();
+        attachHeaderSearchTrigger();
+        const obs = new MutationObserver(attachHeaderSearchTrigger);
+        obs.observe(document.body, { childList: true, subtree: true });
+      });
 
-        window.__fridayOpenQuickOpen = openQuickOpen;
-        window.__fridayCloseQuickOpen = closeQuickOpen;
-      })();
-    </script>
+      window.__fridayOpenQuickOpen = openQuickOpen;
+      window.__fridayCloseQuickOpen = closeQuickOpen;
+    })();
+  </script>
 
-    <script>
-      // FRIDAY Manual Voice Output Mode (Normal ↔ Silent Mode)
-      (() => {
-        window.__fridayVoiceMode = 'NORMAL';
+  <script>
+    // FRIDAY Manual Voice Output Mode (Normal ↔ Silent Mode)
+    (() => {
+      window.__fridayVoiceMode = 'NORMAL';
 
-        const updateVoiceBadgeUI = (mode) => {
-          const normalized = (String(mode || '').toUpperCase() === 'SILENT') ? 'SILENT' : 'NORMAL';
-          window.__fridayVoiceMode = normalized;
-          const btn = document.getElementById('friday-header-voice-btn');
-          if (!btn) return;
+      const updateVoiceBadgeUI = (mode) => {
+        const normalized = (String(mode || '').toUpperCase() === 'SILENT') ? 'SILENT' : 'NORMAL';
+        window.__fridayVoiceMode = normalized;
+        const btn = document.getElementById('friday-header-voice-btn');
+        if (!btn) return;
 
-          if (normalized === 'SILENT') {
-            btn.className = 'friday-header-voice-btn is-silent';
-            btn.title = 'Voice Output: Silent Mode (Spoken voice suppressed; listening, reasoning, and tools active) • Click or press Ctrl+Shift+M to unmute';
-            btn.innerHTML = `
+        if (normalized === 'SILENT') {
+          btn.className = 'friday-header-voice-btn is-silent';
+          btn.title = 'Voice Mode: Silent Mode (All commands and tools paused until Voice Mode is activated) • Click, speak "activate voice mode", or press Ctrl+Shift+M to activate Voice Mode';
+          btn.innerHTML = `
               <span class="friday-voice-dot"></span>
               <span>SILENT MODE</span>
               <kbd>Ctrl+Shift+M</kbd>
             `;
-          } else {
-            btn.className = 'friday-header-voice-btn is-normal';
-            btn.title = 'Voice Output: Normal (Spoken voice active) • Click or press Ctrl+Shift+M to activate Silent Mode';
-            btn.innerHTML = `
+        } else {
+          btn.className = 'friday-header-voice-btn is-normal';
+          btn.title = 'Voice Mode: Active (Spoken responses & command execution active) • Click or press Ctrl+Shift+M to activate Silent Mode';
+          btn.innerHTML = `
               <span class="friday-voice-dot"></span>
               <span>VOICE ON</span>
               <kbd>Ctrl+Shift+M</kbd>
             `;
-          }
-        };
+        }
+      };
 
-        window.__updateFridayVoiceMode = updateVoiceBadgeUI;
+      window.__updateFridayVoiceMode = updateVoiceBadgeUI;
 
-        const toggleVoiceMode = async () => {
-          const nextMode = (window.__fridayVoiceMode === 'SILENT') ? 'NORMAL' : 'SILENT';
-          try {
-            const res = await fetch('/api/voice/mode', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ mode: nextMode })
-            });
-            const data = await res.json();
-            if (data && data.ok) {
-              updateVoiceBadgeUI(data.mode);
-            }
-          } catch (err) {
-            console.error('[Voice Mode Toggle Error]:', err);
-          }
-        };
-
-        window.__fridayToggleVoiceMode = toggleVoiceMode;
-
-        // Global Keyboard Shortcut: Ctrl+Shift+M (or Cmd+Shift+M)
-        window.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'm' || e.key === 'M')) {
-            e.preventDefault();
-            toggleVoiceMode();
-          }
-        });
-
-        // Header Voice Mode Button Injection
-        const attachHeaderVoiceTrigger = () => {
-          const header = document.querySelector('#friday-desktop > header > div:last-child');
-          if (!header || document.getElementById('friday-header-voice-btn')) return;
-
-          const btn = document.createElement('button');
-          btn.id = 'friday-header-voice-btn';
-          btn.className = `friday-header-voice-btn is-${window.__fridayVoiceMode.toLowerCase()}`;
-          btn.onclick = () => toggleVoiceMode();
-          
-          const searchBtn = document.getElementById('friday-header-search-btn');
-          if (searchBtn && searchBtn.parentNode === header) {
-            header.insertBefore(btn, searchBtn);
-          } else {
-            header.insertBefore(btn, header.firstChild);
-          }
-          updateVoiceBadgeUI(window.__fridayVoiceMode);
-        };
-
-        const fetchVoiceMode = async () => {
-          try {
-            const res = await fetch('/api/voice/mode');
-            const data = await res.json();
-            if (data && data.ok) {
-              updateVoiceBadgeUI(data.mode);
-            }
-          } catch {}
-        };
-
-        window.addEventListener('DOMContentLoaded', () => {
-          attachHeaderVoiceTrigger();
-          fetchVoiceMode();
-          const obs = new MutationObserver(attachHeaderVoiceTrigger);
-          obs.observe(document.body, { childList: true, subtree: true });
-        });
-      })();
-    </script>
-
-    <script>
-      // FRIDAY AI Image Generation HUD & Lightbox Component
-      (() => {
-        let currentImageData = null;
-        let autoDismissTimer = null;
-
-        const injectStyles = () => {
-          if (document.getElementById('friday-image-hud-styles')) return;
-          const style = document.createElement('style');
-          style.id = 'friday-image-hud-styles';
-          style.textContent = `
-            /* --- FRIDAY AI Image HUD Styles --- */
-            .friday-image-hud {
-              position: fixed;
-              bottom: 24px;
-              right: 24px;
-              width: 360px;
-              max-width: calc(100vw - 48px);
-              background: rgba(13, 17, 23, 0.88);
-              backdrop-filter: blur(24px) saturate(180%);
-              -webkit-backdrop-filter: blur(24px) saturate(180%);
-              border: 1px solid rgba(0, 229, 255, 0.25);
-              border-radius: 16px;
-              box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(0, 229, 255, 0.15);
-              color: #f1f5f9;
-              font-family: 'Outfit', -apple-system, sans-serif;
-              z-index: 99999;
-              overflow: hidden;
-              opacity: 0;
-              transform: translateY(20px) scale(0.95);
-              pointer-events: none;
-              transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-            }
-
-            .friday-image-hud.is-visible {
-              opacity: 1;
-              transform: translateY(0) scale(1);
-              pointer-events: auto;
-            }
-
-            .friday-image-hud-glow {
-              position: absolute;
-              top: -50%;
-              left: -50%;
-              width: 200%;
-              height: 200%;
-              background: radial-gradient(circle at 80% 20%, rgba(0, 229, 255, 0.12), transparent 45%),
-                          radial-gradient(circle at 20% 80%, rgba(168, 85, 247, 0.12), transparent 45%);
-              pointer-events: none;
-              z-index: 0;
-            }
-
-            .friday-image-hud-header {
-              position: relative;
-              z-index: 1;
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              padding: 12px 14px 10px 14px;
-              border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-            }
-
-            .friday-image-hud-badge {
-              display: inline-flex;
-              align-items: center;
-              gap: 6px;
-              font-size: 11px;
-              font-weight: 700;
-              letter-spacing: 0.08em;
-              text-transform: uppercase;
-              color: #38bdf8;
-              background: rgba(56, 189, 248, 0.12);
-              border: 1px solid rgba(56, 189, 248, 0.25);
-              padding: 3px 8px;
-              border-radius: 20px;
-            }
-
-            .friday-image-hud-badge-dot {
-              width: 6px;
-              height: 6px;
-              border-radius: 50%;
-              background: #38bdf8;
-              box-shadow: 0 0 8px #38bdf8;
-              animation: fridayPulseDot 2s infinite ease-in-out;
-            }
-
-            @keyframes fridayPulseDot {
-              0%, 100% { transform: scale(1); opacity: 1; }
-              50% { transform: scale(1.4); opacity: 0.6; }
-            }
-
-            .friday-image-hud-close {
-              background: transparent;
-              border: none;
-              color: #94a3b8;
-              cursor: pointer;
-              padding: 4px;
-              border-radius: 6px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              transition: color 0.15s, background 0.15s;
-            }
-
-            .friday-image-hud-close:hover {
-              color: #fff;
-              background: rgba(255, 255, 255, 0.1);
-            }
-
-            .friday-image-hud-body {
-              position: relative;
-              z-index: 1;
-              padding: 12px 14px;
-              display: flex;
-              flex-direction: column;
-              gap: 10px;
-            }
-
-            .friday-image-preview-box {
-              position: relative;
-              width: 100%;
-              aspect-ratio: 16 / 10;
-              border-radius: 10px;
-              overflow: hidden;
-              background: #000;
-              cursor: zoom-in;
-              border: 1px solid rgba(255, 255, 255, 0.1);
-            }
-
-            .friday-image-preview-img {
-              width: 100%;
-              height: 100%;
-              object-fit: cover;
-              transition: transform 0.3s ease;
-            }
-
-            .friday-image-preview-box:hover .friday-image-preview-img {
-              transform: scale(1.04);
-            }
-
-            .friday-image-zoom-overlay {
-              position: absolute;
-              bottom: 8px;
-              right: 8px;
-              background: rgba(0, 0, 0, 0.65);
-              backdrop-filter: blur(8px);
-              border-radius: 6px;
-              padding: 4px 6px;
-              font-size: 10px;
-              color: #cbd5e1;
-              display: flex;
-              align-items: center;
-              gap: 4px;
-              pointer-events: none;
-            }
-
-            .friday-image-prompt {
-              font-size: 12px;
-              line-height: 1.4;
-              color: #cbd5e1;
-              background: rgba(0, 0, 0, 0.35);
-              padding: 8px 10px;
-              border-radius: 8px;
-              border-left: 3px solid #38bdf8;
-              max-height: 52px;
-              overflow-y: auto;
-              word-break: break-word;
-            }
-
-            .friday-image-hud-actions {
-              display: grid;
-              grid-template-columns: 1fr 1fr;
-              gap: 8px;
-            }
-
-            .friday-image-btn {
-              display: inline-flex;
-              align-items: center;
-              justify-content: center;
-              gap: 6px;
-              font-size: 11px;
-              font-weight: 600;
-              padding: 7px 10px;
-              border-radius: 8px;
-              cursor: pointer;
-              transition: all 0.2s ease;
-              border: 1px solid rgba(255, 255, 255, 0.1);
-              background: rgba(255, 255, 255, 0.05);
-              color: #e2e8f0;
-            }
-
-            .friday-image-btn:hover {
-              background: rgba(255, 255, 255, 0.12);
-              color: #fff;
-              border-color: rgba(0, 229, 255, 0.4);
-            }
-
-            .friday-image-btn.btn-primary {
-              background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(99, 102, 241, 0.35));
-              border-color: rgba(56, 189, 248, 0.5);
-              color: #f8fafc;
-            }
-
-            .friday-image-btn.btn-primary:hover {
-              background: linear-gradient(135deg, rgba(14, 165, 233, 0.5), rgba(99, 102, 241, 0.5));
-              box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
-            }
-
-            /* --- Fullscreen Lightbox Modal --- */
-            .friday-image-lightbox {
-              position: fixed;
-              inset: 0;
-              background: rgba(5, 8, 14, 0.92);
-              backdrop-filter: blur(28px);
-              -webkit-backdrop-filter: blur(28px);
-              z-index: 100000;
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              justify-content: center;
-              opacity: 0;
-              pointer-events: none;
-              transition: opacity 0.25s ease;
-              padding: 24px;
-            }
-
-            .friday-image-lightbox.is-open {
-              opacity: 1;
-              pointer-events: auto;
-            }
-
-            .friday-lightbox-img {
-              max-width: 90vw;
-              max-height: 80vh;
-              object-fit: contain;
-              border-radius: 12px;
-              box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(0, 229, 255, 0.2);
-              border: 1px solid rgba(255, 255, 255, 0.15);
-            }
-
-            .friday-lightbox-close {
-              position: absolute;
-              top: 20px;
-              right: 24px;
-              background: rgba(255, 255, 255, 0.1);
-              border: 1px solid rgba(255, 255, 255, 0.2);
-              color: #fff;
-              border-radius: 50%;
-              width: 36px;
-              height: 36px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              cursor: pointer;
-              transition: background 0.2s;
-            }
-
-            .friday-lightbox-close:hover {
-              background: rgba(239, 68, 68, 0.6);
-            }
-
-            .friday-lightbox-prompt {
-              margin-top: 16px;
-              max-width: 800px;
-              text-align: center;
-              font-size: 14px;
-              color: #94a3b8;
-              font-family: 'Outfit', sans-serif;
-            }
-          `;
-          document.head.appendChild(style);
-        };
-
-        const initImageHUD = () => {
-          injectStyles();
-          if (document.getElementById('friday-image-hud')) return;
-
-          // Create HUD Container
-          const hud = document.createElement('div');
-          hud.id = 'friday-image-hud';
-          hud.className = 'friday-image-hud';
-          hud.innerHTML = `
-            <div class="friday-image-hud-glow"></div>
-            <div class="friday-image-hud-header">
-              <div class="friday-image-hud-badge">
-                <span class="friday-image-hud-badge-dot"></span>
-                <span id="friday-image-model-tag">IMAGEN 3</span>
-              </div>
-              <button class="friday-image-hud-close" id="friday-image-close-btn" title="Dismiss">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-            <div class="friday-image-hud-body">
-              <div class="friday-image-preview-box" id="friday-image-preview-box" title="Click to view full screen">
-                <img class="friday-image-preview-img" id="friday-image-thumb" src="" alt="Generated artwork" />
-                <div class="friday-image-zoom-overlay">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-                  <span>ZOOM</span>
-                </div>
-              </div>
-              <div class="friday-image-prompt" id="friday-image-prompt-text"></div>
-              <div class="friday-image-hud-actions">
-                <button class="friday-image-btn btn-primary" id="friday-image-open-btn">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                  <span>Open Photos</span>
-                </button>
-                <button class="friday-image-btn" id="friday-image-folder-btn">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                  <span>Show Folder</span>
-                </button>
-              </div>
-            </div>
-          `;
-          document.body.appendChild(hud);
-
-          // Create Lightbox Container
-          const lightbox = document.createElement('div');
-          lightbox.id = 'friday-image-lightbox';
-          lightbox.className = 'friday-image-lightbox';
-          lightbox.innerHTML = `
-            <button class="friday-lightbox-close" id="friday-lightbox-close-btn" title="Close (Esc)">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-            <img class="friday-lightbox-img" id="friday-lightbox-img" src="" alt="Full view" />
-            <div class="friday-lightbox-prompt" id="friday-lightbox-prompt"></div>
-          `;
-          document.body.appendChild(lightbox);
-
-          // Event Listeners
-          const closeBtn = document.getElementById('friday-image-close-btn');
-          if (closeBtn) closeBtn.onclick = () => hud.classList.remove('is-visible');
-
-          const previewBox = document.getElementById('friday-image-preview-box');
-          if (previewBox) {
-            previewBox.onclick = () => {
-              if (!currentImageData) return;
-              const lbImg = document.getElementById('friday-lightbox-img');
-              const lbPrompt = document.getElementById('friday-lightbox-prompt');
-              if (lbImg) lbImg.src = currentImageData.url;
-              if (lbPrompt) lbPrompt.textContent = currentImageData.prompt || '';
-              lightbox.classList.add('is-open');
-            };
-          }
-
-          const lbClose = document.getElementById('friday-lightbox-close-btn');
-          if (lbClose) lbClose.onclick = () => lightbox.classList.remove('is-open');
-
-          lightbox.onclick = (e) => {
-            if (e.target === lightbox) lightbox.classList.remove('is-open');
-          };
-
-          window.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && lightbox.classList.contains('is-open')) {
-              lightbox.classList.remove('is-open');
-            }
+      const toggleVoiceMode = async () => {
+        const nextMode = (window.__fridayVoiceMode === 'SILENT') ? 'NORMAL' : 'SILENT';
+        try {
+          const res = await fetch('/api/voice/mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: nextMode })
           });
-
-          // Action: Open in Windows default photo viewer
-          const openBtn = document.getElementById('friday-image-open-btn');
-          if (openBtn) {
-            openBtn.onclick = () => {
-              if (!currentImageData) return;
-              fetch('/api/images/open', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filePath: currentImageData.filePath, fileName: currentImageData.fileName })
-              }).catch(() => {});
-            };
+          const data = await res.json();
+          if (data && data.ok) {
+            updateVoiceBadgeUI(data.mode);
           }
+        } catch (err) {
+          console.error('[Voice Mode Toggle Error]:', err);
+        }
+      };
 
-          // Action: Reveal in File Explorer
-          const folderBtn = document.getElementById('friday-image-folder-btn');
-          if (folderBtn) {
-            folderBtn.onclick = () => {
-              if (!currentImageData) return;
-              fetch('/api/images/open-folder', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filePath: currentImageData.filePath, fileName: currentImageData.fileName })
-              }).catch(() => {});
-            };
+      window.__fridayToggleVoiceMode = toggleVoiceMode;
+
+      // Global Keyboard Shortcut: Ctrl+Shift+M (or Cmd+Shift+M)
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'm' || e.key === 'M')) {
+          e.preventDefault();
+          toggleVoiceMode();
+        }
+      });
+
+      // Header Voice Mode Button Injection
+      const attachHeaderVoiceTrigger = () => {
+        const header = document.querySelector('#friday-desktop > header > div:last-child');
+        if (!header || document.getElementById('friday-header-voice-btn')) return;
+
+        const btn = document.createElement('button');
+        btn.id = 'friday-header-voice-btn';
+        btn.className = `friday-header-voice-btn is-${window.__fridayVoiceMode.toLowerCase()}`;
+        btn.onclick = () => toggleVoiceMode();
+
+        const searchBtn = document.getElementById('friday-header-search-btn');
+        if (searchBtn && searchBtn.parentNode === header) {
+          header.insertBefore(btn, searchBtn);
+        } else {
+          header.insertBefore(btn, header.firstChild);
+        }
+        updateVoiceBadgeUI(window.__fridayVoiceMode);
+      };
+
+      const fetchVoiceMode = async () => {
+        try {
+          const res = await fetch('/api/voice/mode');
+          const data = await res.json();
+          if (data && data.ok) {
+            updateVoiceBadgeUI(data.mode);
           }
+        } catch { }
+      };
 
-          // Pause auto-dismiss timer on hover
-          hud.onmouseenter = () => {
-            if (autoDismissTimer) clearTimeout(autoDismissTimer);
-          };
-        };
+      window.addEventListener('DOMContentLoaded', () => {
+        attachHeaderVoiceTrigger();
+        fetchVoiceMode();
+        const obs = new MutationObserver(attachHeaderVoiceTrigger);
+        obs.observe(document.body, { childList: true, subtree: true });
+      });
+    })();
+  </script>
 
-        window.__showFridayGeneratedImage = (data) => {
-          if (!data || !data.url) return;
-          initImageHUD();
-          currentImageData = data;
 
-          const hud = document.getElementById('friday-image-hud');
-          const thumb = document.getElementById('friday-image-thumb');
-          const promptText = document.getElementById('friday-image-prompt-text');
-          const modelTag = document.getElementById('friday-image-model-tag');
+  <!-- FRIDAY Auto-Open Mic & Live Voice on Application Startup -->
+  <script>
+    (() => {
+      let hasTriggered = false;
+      let isInitiating = false;
+      let retryCount = 0;
+      const maxRetries = 20;
 
-          if (thumb) thumb.src = data.url;
-          if (promptText) promptText.textContent = data.prompt || 'Generated AI Artwork';
-          if (modelTag) {
-            const m = (data.model || 'IMAGEN 3').toUpperCase();
-            modelTag.textContent = m.includes('IMAGEN') ? 'IMAGEN 3' : (m.includes('FLUX') ? 'FLUX.1' : 'AI ART');
-          }
+      const isAutoStartMicEnabled = () => {
+        try {
+          const raw = window.localStorage.getItem('friday.settings.v2');
+          if (!raw) return true;
+          const parsed = JSON.parse(raw);
+          return parsed.autoStartMic !== false;
+        } catch {
+          return true;
+        }
+      };
 
-          if (hud) {
-            hud.classList.add('is-visible');
+      const isCoreActive = () => {
+        const awakeBtn = [...document.querySelectorAll('button')].find((b) => b.title === 'Awake Friday');
+        const sleepBtn = [...document.querySelectorAll('button')].find((b) => b.title && b.title.toLowerCase().includes('sleep core'));
+        return !awakeBtn && !!sleepBtn;
+      };
 
-            // Auto dismiss after 20 seconds unless hovered
-            if (autoDismissTimer) clearTimeout(autoDismissTimer);
-            autoDismissTimer = setTimeout(() => {
-              hud.classList.remove('is-visible');
-            }, 20000);
-          }
-        };
+      const attemptAutoStart = () => {
+        if (hasTriggered || window.__fridayMicAutoStarted) return true;
+        if (!isAutoStartMicEnabled()) {
+          hasTriggered = true;
+          window.__fridayMicAutoStarted = true;
+          return true;
+        }
 
-        window.addEventListener('DOMContentLoaded', () => {
-          initImageHUD();
-        });
-      })();
-    </script>
+        if (isCoreActive()) {
+          hasTriggered = true;
+          isInitiating = false;
+          window.__fridayMicAutoStarted = true;
+          console.log('[Friday AutoStart] Core mic session is already active.');
+          return true;
+        }
 
-    <!-- FRIDAY Auto-Open Mic & Live Voice on Application Startup -->
-    <script>
-      (() => {
-        let hasTriggered = false;
+        if (isInitiating) return false;
 
-        const isAutoStartMicEnabled = () => {
+        // Strategy 1: Direct React Core Hook
+        if (typeof window.__fridayAwakeMic === 'function' || typeof window.__fridayConnectMic === 'function') {
+          const fn = window.__fridayAwakeMic || window.__fridayConnectMic;
+          isInitiating = true;
+          console.log('[Friday AutoStart] Awakening Friday mic via direct core hook...');
           try {
-            const raw = window.localStorage.getItem('friday.settings.v2');
-            if (!raw) return true;
-            const parsed = JSON.parse(raw);
-            return parsed.autoStartMic !== false;
-          } catch {
-            return true;
-          }
-        };
-
-        const attemptAutoStart = () => {
-          if (hasTriggered || window.__fridayMicAutoStarted) return true;
-          if (!isAutoStartMicEnabled()) {
-            hasTriggered = true;
-            window.__fridayMicAutoStarted = true;
-            return true;
-          }
-
-          // STRICT check: ONLY find the button with title === "Awake Friday"
-          const wakeButton = [...document.querySelectorAll('button')]
-            .find((b) => b.title === 'Awake Friday');
-
-          if (wakeButton) {
-            hasTriggered = true;
-            window.__fridayMicAutoStarted = true;
-            console.log('[Friday AutoStart] Awakening Friday and activating microphone stream...');
-
-            // Wait 500ms for backend WebSocket upgrade listener & Audio context readiness
-            setTimeout(() => {
-              try {
-                // Re-verify the button is still in "Awake Friday" (disconnected) state before clicking
-                const currentBtn = [...document.querySelectorAll('button')]
-                  .find((b) => b.title === 'Awake Friday');
-                if (currentBtn) {
-                  currentBtn.click();
-                  console.log('[Friday AutoStart] Voice session auto-connected successfully.');
-                }
-              } catch (err) {
-                console.error('[Friday AutoStart] Activation click error:', err);
-              }
-            }, 500);
-            return true;
-          }
-          return false;
-        };
-
-        const startObserver = () => {
-          if (attemptAutoStart()) return;
-
-          const observer = new MutationObserver(() => {
-            if (attemptAutoStart()) {
-              observer.disconnect();
-            }
-          });
-
-          observer.observe(document.body, { childList: true, subtree: true });
-
-          const timer = setInterval(() => {
-            if (attemptAutoStart()) {
-              clearInterval(timer);
-              observer.disconnect();
-            }
-          }, 300);
-
+            fn().catch((e) => console.warn('[Friday AutoStart] Core hook error:', e));
+          } catch (e) { }
           setTimeout(() => {
+            if (isCoreActive()) {
+              hasTriggered = true;
+              isInitiating = false;
+              window.__fridayMicAutoStarted = true;
+              console.log('[Friday AutoStart] Core mic connected successfully via hook.');
+            } else {
+              isInitiating = false;
+            }
+          }, 600);
+          return false;
+        }
+
+        // Strategy 2: Core Wake Button
+        const wakeButton = [...document.querySelectorAll('button')].find((b) => b.title === 'Awake Friday');
+        if (wakeButton) {
+          retryCount++;
+          isInitiating = true;
+          console.log(`[Friday AutoStart] Awakening Friday via core button (attempt ${retryCount})...`);
+          try {
+            wakeButton.click();
+          } catch (err) {
+            console.error('[Friday AutoStart] Activation click error:', err);
+          }
+          setTimeout(() => {
+            if (isCoreActive()) {
+              hasTriggered = true;
+              isInitiating = false;
+              window.__fridayMicAutoStarted = true;
+              console.log('[Friday AutoStart] Voice session auto-connected successfully.');
+            } else {
+              isInitiating = false;
+            }
+          }, 600);
+          return false;
+        }
+
+        if (retryCount >= maxRetries) {
+          hasTriggered = true;
+          return true;
+        }
+        return false;
+      };
+
+      window.__fridayTriggerStartupMic = attemptAutoStart;
+
+      const startObserver = () => {
+        if (attemptAutoStart()) return;
+
+        const observer = new MutationObserver(() => {
+          if (attemptAutoStart()) {
+            observer.disconnect();
+          }
+        });
+
+        if (document.body) {
+          observer.observe(document.body, { childList: true, subtree: true });
+        } else {
+          observer.observe(document.documentElement, { childList: true, subtree: true });
+        }
+
+        const timer = setInterval(() => {
+          if (attemptAutoStart()) {
             clearInterval(timer);
             observer.disconnect();
-          }, 20000);
-        };
+          }
+        }, 80);
 
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', startObserver, { once: true });
-        } else {
-          startObserver();
+        setTimeout(() => {
+          clearInterval(timer);
+          observer.disconnect();
+        }, 20000);
+      };
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startObserver, { once: true });
+      } else {
+        startObserver();
+      }
+    })();
+  </script>
+
+  <!-- Apple Dynamic Island Screen Notification System (Desktop Screen Overlay Only) -->
+  <script>
+    (() => {
+
+
+
+      // ─── Apple Dynamic Island Screen Notification System (Desktop Screen Overlay Only) ───
+      const showDynamicIsland = (notifData) => {
+        let author = 'Discord';
+        let message = '';
+        let channel = '';
+        let avatarUrl = null;
+
+        if (typeof notifData === 'string') {
+          message = notifData;
+        } else if (typeof notifData === 'object' && notifData !== null) {
+          message = notifData.message || notifData.prompt || notifData.label || JSON.stringify(notifData);
+          author = notifData.from || notifData.author || 'Discord';
+          channel = notifData.channel || '';
+          avatarUrl = notifData.avatar || null;
         }
-      })();
-    </script>
 
-    
-  </body>
+        const isOwner = Boolean(notifData?.isOwner);
+        if (isOwner && notifData?.type === 'chat') {
+          return;
+        }
+
+        // Trigger native desktop screen Dynamic Island overlay exclusively on Windows monitor
+        window.friday?.showDynamicIsland?.({
+          type: notifData?.type || 'chat',
+          message,
+          from: author,
+          author,
+          channel,
+          avatar: avatarUrl,
+          timestamp: Date.now()
+        });
+      };
+
+      window.__showFridayDiscordToast = showDynamicIsland;
+    })();
+  </script>
+
+  <!-- FRIDAY Chat Subsystem, Left History Sidebar, Reactions & Mode Switching Engine -->
+  <div id="friday-chat-subsystem" class="friday-chat-subsystem theme-oled" style="display: none;">
+    <!-- Left Sidebar for Chat History -->
+    <aside class="chat-sidebar" id="friday-chat-sidebar">
+      <div class="chat-sidebar-header">
+        <span class="chat-sidebar-title">Chats</span>
+        <button type="button" class="chat-sidebar-new-btn" id="friday-chat-new-btn" title="Start a new chat">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>New Chat</span>
+        </button>
+      </div>
+      <div class="chat-sidebar-sessions" id="friday-chat-sessions-list">
+        <!-- Chat session items injected dynamically -->
+      </div>
+    </aside>
+
+    <!-- Main Chat Workspace -->
+    <div class="chat-main-area">
+      <div class="chat-top-bar">
+        <div class="chat-top-brand">
+          <span class="chat-brand-name">FRIDAY</span>
+        </div>
+        <div class="chat-top-center">
+          <div class="friday-header-mode-toggle chat-mode-toggle-pill" id="friday-chat-mode-toggle">
+            <button type="button" class="mode-toggle-btn" id="friday-chatbar-voice-btn" title="Switch to Live Voice Mode">
+              <span>🎙️ Live Voice</span>
+            </button>
+            <button type="button" class="mode-toggle-btn is-active" id="friday-chatbar-chat-btn"
+              title="Chat Mode (Active)">
+              <span>💬 Chat</span>
+            </button>
+          </div>
+        </div>
+        <div class="chat-top-actions">
+          <div class="chat-theme-picker-wrapper">
+            <label for="friday-chat-theme-select" class="theme-picker-label">Theme</label>
+            <select id="friday-chat-theme-select" class="chat-theme-select">
+              <option value="theme-oled">OLED Black (Pure Dark)</option>
+              <option value="theme-slate">Deep Slate</option>
+              <option value="theme-midnight">Abyssal Midnight</option>
+              <option value="theme-neon">Cyberpunk Neon</option>
+              <option value="theme-emerald">Obsidian Emerald</option>
+              <option value="theme-purple">Cosmic Purple</option>
+              <option value="theme-monolith">Titanium Monolith</option>
+            </select>
+          </div>
+          <button type="button" id="friday-chat-clear-btn" class="chat-clear-btn" title="Clear conversation">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="chat-messages-container" id="friday-chat-messages">
+        <div class="chat-messages-inner" id="friday-chat-inner">
+          <div class="chat-welcome-placeholder" id="friday-chat-welcome">
+            <div class="chat-welcome-icon">✨</div>
+            <div class="chat-welcome-title">How can FRIDAY help you today?</div>
+            <div class="chat-welcome-subtitle">Ask questions, analyze files, brainstorm, or explore ideas with multi-step reasoning.</div>
+          </div>
+        </div>
+      </div>
+      <div class="chat-promptbar-container" id="friday-chat-promptbar-wrapper"></div>
+    </div>
+  </div>
+
+  <script id="friday-chat-subsystem-script">
+    (function () {
+      'use strict';
+
+      // --- Mode & Audio Management ---
+      window.__fridayActiveMode = 'voice';
+      window.__fridayLiveVoiceMuted = false;
+      let currentChatAbortController = null;
+      let activeSessionId = null;
+
+      // 1. Voice Isolation: Sleep Friday (hardware mute + context suspension, no abrupt socket close)
+      window.sleepFriday = function () {
+        try {
+          window.__fridayLiveVoiceMuted = true;
+
+          // Mute all mic tracks at hardware level to prevent live voice pickup
+          if (window.__fridayActiveMicStreams) {
+            for (const stream of window.__fridayActiveMicStreams) {
+              try {
+                const tracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : (typeof stream.getTracks === 'function' ? stream.getTracks() : []);
+                tracks.forEach(t => {
+                  t.enabled = false;
+                  try { t.stop(); } catch (_) { }
+                });
+              } catch (_) { }
+            }
+          }
+          if (window.__fridayMicStream) {
+            try {
+              const tracks = typeof window.__fridayMicStream.getAudioTracks === 'function' ? window.__fridayMicStream.getAudioTracks() : (typeof window.__fridayMicStream.getTracks === 'function' ? window.__fridayMicStream.getTracks() : []);
+              tracks.forEach(t => {
+                t.enabled = false;
+                try { t.stop(); } catch (_) { }
+              });
+            } catch (_) { }
+            window.__fridayMicStream = null;
+          }
+
+          // Suspend audio contexts so CPU does not process audio buffers
+          if (window.__fridayAudioContexts) {
+            for (const ctx of window.__fridayAudioContexts) {
+              try {
+                if (ctx && ctx.state === 'running') {
+                  ctx.suspend();
+                }
+              } catch (_) { }
+            }
+          }
+
+          // Click sleep core button if active
+          const buttons = [...document.querySelectorAll('button')];
+          const sleepBtn = buttons.find(b => {
+            const t = (b.title || '').toLowerCase();
+            const txt = (b.textContent || '').toLowerCase();
+            return (t.includes('sleep core') || t === 'sleep' || (txt.includes('sleep') && !t.includes('awake')));
+          });
+          if (sleepBtn) {
+            sleepBtn.click();
+          }
+
+          // Stop screen share if running
+          if (typeof window.__fridayStopScreenShare === 'function') {
+            try { window.__fridayStopScreenShare(); } catch (_) { }
+          }
+
+          if (window.friday && typeof window.friday.hideScreenGlow === 'function') {
+            window.friday.hideScreenGlow();
+          }
+          if (typeof window.__setInAppScreenGlow === 'function') {
+            window.__setInAppScreenGlow('hide');
+          }
+        } catch (err) {
+          console.warn('[Friday] Error in sleepFriday:', err);
+        }
+      };
+
+      // 2. Voice Re-awakening: Activate Friday Core
+      window.activateFridayMic = function () {
+        try {
+          window.__fridayLiveVoiceMuted = false;
+
+          // Unmute all mic tracks at hardware level
+          if (window.__fridayActiveMicStreams) {
+            for (const stream of window.__fridayActiveMicStreams) {
+              try {
+                stream.getAudioTracks().forEach(t => { t.enabled = true; });
+              } catch (_) { }
+            }
+          }
+          if (window.__fridayMicStream) {
+            try {
+              window.__fridayMicStream.getAudioTracks().forEach(t => { t.enabled = true; });
+            } catch (_) { }
+          }
+
+          // Resume audio contexts
+          if (window.__fridayAudioContexts) {
+            for (const ctx of window.__fridayAudioContexts) {
+              try {
+                if (ctx && ctx.state === 'suspended') {
+                  ctx.resume();
+                }
+              } catch (_) { }
+            }
+          }
+
+          const buttons = [...document.querySelectorAll('button')];
+          const awakeBtn = buttons.find(b => {
+            const t = (b.title || '').trim();
+            const txt = (b.textContent || '').trim();
+            return t === 'Awake Friday' || txt.includes('Awake Friday');
+          });
+          if (awakeBtn) {
+            awakeBtn.click();
+          }
+
+          if (window.friday && typeof window.friday.showWindow === 'function') {
+            window.friday.showWindow();
+          }
+        } catch (err) {
+          console.warn('[Friday] Error in activateFridayMic:', err);
+        }
+      };
+
+      // 3. Theme Application
+      function applyTheme(themeName) {
+        const chatSubsystem = document.getElementById('friday-chat-subsystem');
+        if (!chatSubsystem) return;
+
+        const themes = [
+          'theme-oled',
+          'theme-slate',
+          'theme-midnight',
+          'theme-neon',
+          'theme-emerald',
+          'theme-purple',
+          'theme-monolith'
+        ];
+        themes.forEach(t => chatSubsystem.classList.remove(t));
+        const validTheme = themes.includes(themeName) ? themeName : 'theme-oled';
+        chatSubsystem.classList.add(validTheme);
+
+        try {
+          localStorage.setItem('friday.chat.theme', validTheme);
+        } catch (_) { }
+
+        const themeSelect = document.getElementById('friday-chat-theme-select');
+        if (themeSelect && themeSelect.value !== validTheme) {
+          themeSelect.value = validTheme;
+        }
+      }
+
+      // 4. Mode Switcher
+      window.fridaySetMode = function (newMode) {
+        if (window.__fridayActiveMode === newMode && document.getElementById('friday-chat-subsystem')?.style.display === (newMode === 'chat' ? 'flex' : 'none')) {
+          return;
+        }
+        window.__fridayActiveMode = newMode;
+
+        const desktop = document.getElementById('friday-desktop');
+        const chatSubsystem = document.getElementById('friday-chat-subsystem');
+        const voiceBtn = document.getElementById('friday-mode-voice-btn');
+        const chatBtn = document.getElementById('friday-mode-chat-btn');
+        const chatbarVoiceBtn = document.getElementById('friday-chatbar-voice-btn');
+        const chatbarChatBtn = document.getElementById('friday-chatbar-chat-btn');
+
+        if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playModeSwitch === 'function') {
+          window.FridayAudioEffects.playModeSwitch();
+        }
+
+        if (newMode === 'chat') {
+          // Voice isolation
+          window.sleepFriday();
+
+          if (voiceBtn) voiceBtn.classList.remove('is-active');
+          if (chatBtn) chatBtn.classList.add('is-active');
+          if (chatbarVoiceBtn) chatbarVoiceBtn.classList.remove('is-active');
+          if (chatbarChatBtn) chatbarChatBtn.classList.add('is-active');
+
+          if (desktop) desktop.classList.add('is-chat-mode');
+          if (chatSubsystem) {
+            chatSubsystem.classList.add('is-chat-active');
+            chatSubsystem.style.setProperty('display', 'flex', 'important');
+            let savedTheme = 'theme-oled';
+            try {
+              savedTheme = localStorage.getItem('friday.chat.theme') || 'theme-oled';
+            } catch (_) { }
+            applyTheme(savedTheme);
+            renderSidebarSessions();
+
+            if (window.__fridayPromptBar && typeof window.__fridayPromptBar.focus === 'function') {
+              setTimeout(() => {
+                try { window.__fridayPromptBar.focus(); } catch (_) { }
+              }, 60);
+            }
+          }
+        } else {
+          // Voice Mode: Reveal complete Voice UI + SoftAurora background
+          if (chatBtn) chatBtn.classList.remove('is-active');
+          if (voiceBtn) voiceBtn.classList.add('is-active');
+          if (chatbarChatBtn) chatbarChatBtn.classList.remove('is-active');
+          if (chatbarVoiceBtn) chatbarVoiceBtn.classList.add('is-active');
+
+          if (desktop) desktop.classList.remove('is-chat-mode');
+          if (chatSubsystem) {
+            chatSubsystem.classList.remove('is-chat-active');
+            chatSubsystem.style.setProperty('display', 'none', 'important');
+          }
+
+          // Re-awaken core live voice listener
+          window.activateFridayMic();
+        }
+      };
+
+      // 5. Clean Voice UI Header (Ensure No Live Chat button on Voice side UI)
+      function removeHeaderModeToggle() {
+        const toggle = document.getElementById('friday-header-mode-toggle');
+        if (toggle) {
+          toggle.remove();
+        }
+      }
+
+      // 6. Ensure Subsystem is mounted inside #friday-desktop
+      function ensureSubsystemMounted() {
+        const desktop = document.getElementById('friday-desktop');
+        const subsystem = document.getElementById('friday-chat-subsystem');
+        if (desktop && subsystem && subsystem.parentElement !== desktop) {
+          desktop.appendChild(subsystem);
+        }
+      }
+
+      // 7. Markdown Formatting Helper
+      function renderMarkdown(container, text) {
+        if (!text) {
+          container.innerHTML = '';
+          return;
+        }
+        let safe = text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+        // Fenced code blocks ```...```
+        const codeBlocks = [];
+        safe = safe.replace(/```([\w-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+          const index = codeBlocks.length;
+          codeBlocks.push('<pre><code class="language-' + (lang || 'text') + '">' + code.trim() + '</code></pre>');
+          return '\n\n__CODE_BLOCK_' + index + '__\n\n';
+        });
+
+        // Inline code `...`
+        safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+        // Bold **...**
+        safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+        // Italics *...*
+        safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+        // Paragraphs
+        const paras = safe.split(/\n\n+/).map(p => {
+          const trimmed = p.trim();
+          if (!trimmed) return '';
+          if (/^__CODE_BLOCK_\d+__$/.test(trimmed)) return trimmed;
+          return '<p>' + trimmed.replace(/\n/g, '<br/>') + '</p>';
+        }).filter(Boolean);
+
+        let rendered = paras.join('');
+        codeBlocks.forEach((blockHtml, i) => {
+          rendered = rendered.replace('__CODE_BLOCK_' + i + '__', () => blockHtml);
+        });
+
+        container.innerHTML = rendered;
+      }
+      window.fridayRenderMarkdown = renderMarkdown;
+
+      // 8. Dual Reactions: Toggle Reaction on AI Bubble
+      function toggleAiReaction(aiBubble, emoji) {
+        const badgesContainer = aiBubble.querySelector('.chat-ai-reaction-badges');
+        if (!badgesContainer) return;
+
+        let badge = [...badgesContainer.querySelectorAll('.chat-ai-reaction-badge')].find(b => b.dataset.reaction === emoji);
+        if (badge) {
+          badge.remove();
+        } else {
+          badge = document.createElement('span');
+          badge.className = 'chat-ai-reaction-badge is-user-reacted';
+          badge.dataset.reaction = emoji;
+          badge.textContent = emoji + ' 1';
+          badge.title = 'Click to remove reaction';
+          badge.addEventListener('click', () => {
+            badge.remove();
+            if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReaction === 'function') {
+              window.FridayAudioEffects.playReaction();
+            }
+          });
+          badgesContainer.appendChild(badge);
+        }
+
+        if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReaction === 'function') {
+          window.FridayAudioEffects.playReaction();
+        }
+      }
+
+      // 9. Local Fallback Vibe Detector
+      function detectVibe(msg) {
+        const s = (msg || '').toLowerCase();
+        if (s.includes('?') || s.includes('how') || s.includes('what') || s.includes('why') || s.includes('who')) return '💡';
+        if (s.includes('thank') || s.includes('love') || s.includes('great') || s.includes('awesome') || s.includes('good')) return '❤️';
+        if (s.includes('fast') || s.includes('quick') || s.includes('launch') || s.includes('run')) return '🚀';
+        if (s.includes('code') || s.includes('bug') || s.includes('math') || s.includes('algorithm') || s.includes('fix')) return '🧠';
+        return '💡';
+      }
+
+      function scrollBottom() {
+        const msgs = document.getElementById('friday-chat-messages');
+        if (msgs) {
+          msgs.scrollTop = msgs.scrollHeight;
+        }
+      }
+
+      // --- 10. Chat History Session Management (ChatGPT-style Left Sidebar) ---
+      function getStoredSessions() {
+        try {
+          const raw = localStorage.getItem('friday.chat.sessions');
+          return raw ? JSON.parse(raw) : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveStoredSessions(sessions) {
+        try {
+          localStorage.setItem('friday.chat.sessions', JSON.stringify(sessions));
+        } catch (_) { }
+      }
+
+      function renderSidebarSessions() {
+        const list = document.getElementById('friday-chat-sessions-list');
+        if (!list) return;
+        const sessions = getStoredSessions();
+        list.innerHTML = '';
+        if (sessions.length === 0) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'padding: 14px 10px; font-size: 11px; color: var(--chat-text-muted); text-align: center;';
+          empty.textContent = 'No previous chats';
+          list.appendChild(empty);
+          return;
+        }
+
+        sessions.forEach(sess => {
+          const item = document.createElement('div');
+          item.className = 'chat-session-item' + (sess.id === activeSessionId ? ' is-active' : '');
+          item.dataset.sessionId = sess.id;
+
+          const title = document.createElement('span');
+          title.className = 'chat-session-title';
+          title.textContent = sess.title || 'Untitled Chat';
+          title.title = sess.title || 'Untitled Chat';
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'chat-session-del-btn';
+          delBtn.title = 'Delete chat session';
+          delBtn.innerHTML = `
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          `;
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteSession(sess.id);
+          });
+
+          item.appendChild(title);
+          item.appendChild(delBtn);
+
+          item.addEventListener('click', () => {
+            loadSession(sess.id);
+          });
+
+          list.appendChild(item);
+        });
+      }
+
+      function createNewChat() {
+        activeSessionId = null;
+        const inner = document.getElementById('friday-chat-inner');
+        if (inner) {
+          inner.innerHTML = `
+            <div class="chat-welcome-placeholder" id="friday-chat-welcome">
+              <div class="chat-welcome-icon">✨</div>
+              <div class="chat-welcome-title">How can FRIDAY help you today?</div>
+              <div class="chat-welcome-subtitle">Ask questions, analyze files, brainstorm, or explore ideas with multi-step reasoning.</div>
+            </div>
+          `;
+        }
+        renderSidebarSessions();
+        if (window.__fridayPromptBar && typeof window.__fridayPromptBar.focus === 'function') {
+          window.__fridayPromptBar.focus();
+        }
+      }
+
+      function deleteSession(id) {
+        let sessions = getStoredSessions();
+        sessions = sessions.filter(s => s.id !== id);
+        saveStoredSessions(sessions);
+        if (activeSessionId === id) {
+          createNewChat();
+        } else {
+          renderSidebarSessions();
+        }
+      }
+
+      function loadSession(id) {
+        const sessions = getStoredSessions();
+        const sess = sessions.find(s => s.id === id);
+        if (!sess) return;
+
+        activeSessionId = sess.id;
+        const inner = document.getElementById('friday-chat-inner');
+        if (!inner) return;
+
+        inner.innerHTML = '';
+        const welcome = document.getElementById('friday-chat-welcome');
+        if (welcome) welcome.style.display = 'none';
+
+        (sess.messages || []).forEach(m => {
+          if (m.role === 'user') {
+            const userRow = document.createElement('div');
+            userRow.className = 'chat-message-row is-user';
+
+            const userBubble = document.createElement('div');
+            userBubble.className = 'chat-bubble chat-bubble-user';
+
+            const userText = document.createElement('div');
+            userText.className = 'chat-bubble-content';
+            userText.textContent = m.text;
+
+            userBubble.appendChild(userText);
+            if (m.vibe) {
+              const vibeBadge = document.createElement('div');
+              vibeBadge.className = 'friday-user-vibe-badge';
+              vibeBadge.textContent = m.vibe;
+              vibeBadge.style.display = 'inline-flex';
+              userBubble.appendChild(vibeBadge);
+            }
+            userRow.appendChild(userBubble);
+            inner.appendChild(userRow);
+          } else {
+            const aiRow = document.createElement('div');
+            aiRow.className = 'chat-message-row is-ai';
+
+            const avatar = document.createElement('div');
+            avatar.className = 'chat-ai-avatar';
+            avatar.textContent = 'F';
+
+            const contentWrap = document.createElement('div');
+            contentWrap.className = 'chat-ai-content-wrap';
+
+            const aiBubble = document.createElement('div');
+            aiBubble.className = 'chat-bubble chat-bubble-ai';
+
+            const markdownDiv = document.createElement('div');
+            markdownDiv.className = 'chat-bubble-markdown';
+            renderMarkdown(markdownDiv, m.text);
+            aiBubble.appendChild(markdownDiv);
+
+            const reactionBar = document.createElement('div');
+            reactionBar.className = 'chat-ai-reaction-bar friday-ai-reaction-bar';
+            const reactionEmojis = ['👍', '❤️', '💡', '🚀', '😂', '👏'];
+            reactionEmojis.forEach(emo => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'ai-reaction-btn';
+              btn.dataset.reaction = emo;
+              btn.textContent = emo;
+              btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleAiReaction(aiBubble, emo);
+              });
+              reactionBar.appendChild(btn);
+            });
+            aiBubble.appendChild(reactionBar);
+
+            const badgesDiv = document.createElement('div');
+            badgesDiv.className = 'chat-ai-reaction-badges';
+            aiBubble.appendChild(badgesDiv);
+
+            contentWrap.appendChild(aiBubble);
+            aiRow.appendChild(avatar);
+            aiRow.appendChild(contentWrap);
+            inner.appendChild(aiRow);
+          }
+        });
+
+        renderSidebarSessions();
+        scrollBottom();
+      }
+
+      // 11. Handle Sending Messages
+      function handleChatSend(payload) {
+        const text = (payload && payload.text || '').trim();
+        if (!text) return;
+
+        const welcome = document.getElementById('friday-chat-welcome');
+        if (welcome) welcome.style.display = 'none';
+
+        const inner = document.getElementById('friday-chat-inner');
+        if (!inner) return;
+
+        // Sound: Send
+        if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playSend === 'function') {
+          window.FridayAudioEffects.playSend();
+        }
+
+        // Initialize session if not active
+        let sessions = getStoredSessions();
+        if (!activeSessionId) {
+          activeSessionId = 'sess_' + Date.now();
+          const title = text.length > 28 ? text.slice(0, 28) + '...' : text;
+          sessions.unshift({
+            id: activeSessionId,
+            title: title,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            messages: []
+          });
+          saveStoredSessions(sessions);
+          renderSidebarSessions();
+        }
+
+        // 1. Append User Message Bubble
+        const userRow = document.createElement('div');
+        userRow.className = 'chat-message-row is-user';
+
+        const userBubble = document.createElement('div');
+        userBubble.className = 'chat-bubble chat-bubble-user';
+
+        const userText = document.createElement('div');
+        userText.className = 'chat-bubble-content';
+        userText.textContent = text;
+
+        const vibeBadge = document.createElement('div');
+        vibeBadge.className = 'friday-user-vibe-badge';
+        vibeBadge.style.display = 'none';
+
+        userBubble.appendChild(userText);
+        userBubble.appendChild(vibeBadge);
+        userRow.appendChild(userBubble);
+        inner.appendChild(userRow);
+
+        // 2. Mount Clean AI Message Bubble directly (No thinking line, no loading animations)
+        const aiRow = document.createElement('div');
+        aiRow.className = 'chat-message-row is-ai';
+
+        const avatar = document.createElement('div');
+        avatar.className = 'chat-ai-avatar';
+        avatar.textContent = 'F';
+
+        const contentWrap = document.createElement('div');
+        contentWrap.className = 'chat-ai-content-wrap';
+
+        const aiBubble = document.createElement('div');
+        aiBubble.className = 'chat-bubble chat-bubble-ai';
+
+        const markdownDiv = document.createElement('div');
+        markdownDiv.className = 'chat-bubble-markdown';
+        aiBubble.appendChild(markdownDiv);
+
+        // Dual Reactions Hover Bar
+        const reactionBar = document.createElement('div');
+        reactionBar.className = 'chat-ai-reaction-bar friday-ai-reaction-bar';
+        const reactionEmojis = ['👍', '❤️', '💡', '🚀', '😂', '👏'];
+        reactionEmojis.forEach(emo => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ai-reaction-btn';
+          btn.dataset.reaction = emo;
+          btn.textContent = emo;
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleAiReaction(aiBubble, emo);
+          });
+          reactionBar.appendChild(btn);
+        });
+        aiBubble.appendChild(reactionBar);
+
+        const badgesDiv = document.createElement('div');
+        badgesDiv.className = 'chat-ai-reaction-badges';
+        aiBubble.appendChild(badgesDiv);
+
+        contentWrap.appendChild(aiBubble);
+        aiRow.appendChild(avatar);
+        aiRow.appendChild(contentWrap);
+        inner.appendChild(aiRow);
+
+        scrollBottom();
+
+        // 3. Stream from /api/chat directly
+        if (window.__fridayPromptBar && typeof window.__fridayPromptBar.setGenerating === 'function') {
+          window.__fridayPromptBar.setGenerating(true);
+        }
+
+        const abortCtrl = new AbortController();
+        currentChatAbortController = abortCtrl;
+        let aiAccumulatedText = '';
+        let vibeReceived = '';
+
+        // Build conversation history for multi-turn context
+        const currentSession = sessions.find(s => s.id === activeSessionId);
+        const historyPayload = (currentSession?.messages || []).map(m => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          text: m.text
+        }));
+
+        fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: text,
+            history: historyPayload,
+            effort: payload.effort || 'Medium',
+            attachments: payload.attachments || []
+          }),
+          signal: abortCtrl.signal
+        }).then(async res => {
+          if (!res.ok) {
+            throw new Error('Server returned HTTP ' + res.status);
+          }
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const chunks = buffer.split('\n\n');
+            buffer = chunks.pop();
+
+            for (const chunk of chunks) {
+              const trimmed = chunk.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              const jsonStr = trimmed.slice(5).trim();
+              if (!jsonStr) continue;
+              try {
+                const data = JSON.parse(jsonStr);
+                if (data.type === 'vibe') {
+                  vibeBadge.textContent = data.reaction;
+                  vibeBadge.style.display = 'inline-flex';
+                  vibeReceived = data.reaction;
+                  if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReaction === 'function') {
+                    window.FridayAudioEffects.playReaction();
+                  }
+                } else if (data.type === 'token') {
+                  const token = data.token !== undefined ? data.token : (data.content !== undefined ? data.content : '');
+                  aiAccumulatedText += token;
+                  renderMarkdown(markdownDiv, aiAccumulatedText);
+                  scrollBottom();
+                } else if (data.type === 'done') {
+                  // Stream completed
+                }
+              } catch (parseErr) {
+                console.warn('[Friday Chat] SSE JSON parse error:', parseErr);
+              }
+            }
+          }
+        }).catch(err => {
+          if (err.name !== 'AbortError') {
+            console.error('[Friday Chat] Fetch error:', err);
+            markdownDiv.innerHTML = '<span style="color:#ef4444;">Error communicating with FRIDAY: ' + (err.message || 'Network error') + '</span>';
+          }
+        }).finally(() => {
+          // If no vibe was streamed, attach local vibe
+          if (!vibeReceived) {
+            vibeReceived = detectVibe(text);
+            vibeBadge.textContent = vibeReceived;
+            vibeBadge.style.display = 'inline-flex';
+            if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReaction === 'function') {
+              window.FridayAudioEffects.playReaction();
+            }
+          }
+
+          // Persist user and assistant messages to active session
+          const allSessions = getStoredSessions();
+          const sessObj = allSessions.find(s => s.id === activeSessionId);
+          if (sessObj) {
+            sessObj.updatedAt = Date.now();
+            sessObj.messages.push({
+              role: 'user',
+              text: text,
+              vibe: vibeReceived
+            });
+            if (aiAccumulatedText) {
+              sessObj.messages.push({
+                role: 'assistant',
+                text: aiAccumulatedText
+              });
+            }
+            saveStoredSessions(allSessions);
+            renderSidebarSessions();
+          }
+
+          if (window.__fridayPromptBar && typeof window.__fridayPromptBar.setGenerating === 'function') {
+            window.__fridayPromptBar.setGenerating(false);
+          }
+
+          currentChatAbortController = null;
+
+          if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReceive === 'function') {
+            window.FridayAudioEffects.playReceive();
+          }
+
+          scrollBottom();
+        });
+      }
+
+      function handleChatStop() {
+        if (currentChatAbortController) {
+          try { currentChatAbortController.abort(); } catch (_) { }
+          currentChatAbortController = null;
+        }
+        if (window.__fridayPromptBar && typeof window.__fridayPromptBar.setGenerating === 'function') {
+          window.__fridayPromptBar.setGenerating(false);
+        }
+      }
+
+      // 12. Initialization
+      function initChatSubsystem() {
+        removeHeaderModeToggle();
+        ensureSubsystemMounted();
+
+        // Chatbar Mode Toggle Buttons
+        const chatbarVoiceBtn = document.getElementById('friday-chatbar-voice-btn');
+        const chatbarChatBtn = document.getElementById('friday-chatbar-chat-btn');
+        if (chatbarVoiceBtn && !chatbarVoiceBtn.__bound) {
+          chatbarVoiceBtn.__bound = true;
+          chatbarVoiceBtn.addEventListener('click', () => window.fridaySetMode('voice'));
+        }
+        if (chatbarChatBtn && !chatbarChatBtn.__bound) {
+          chatbarChatBtn.__bound = true;
+          chatbarChatBtn.addEventListener('click', () => window.fridaySetMode('chat'));
+        }
+
+        // New Chat Button in Left Sidebar
+        const newChatBtn = document.getElementById('friday-chat-new-btn');
+        if (newChatBtn && !newChatBtn.__bound) {
+          newChatBtn.__bound = true;
+          newChatBtn.addEventListener('click', createNewChat);
+        }
+
+        // Theme dropdown event listener
+        const themeSelect = document.getElementById('friday-chat-theme-select');
+        if (themeSelect && !themeSelect.__bound) {
+          themeSelect.__bound = true;
+          let savedTheme = 'theme-oled';
+          try {
+            savedTheme = localStorage.getItem('friday.chat.theme') || 'theme-oled';
+          } catch (_) { }
+          themeSelect.value = savedTheme;
+          applyTheme(savedTheme);
+
+          themeSelect.addEventListener('change', (e) => {
+            applyTheme(e.target.value);
+            if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playModeSwitch === 'function') {
+              window.FridayAudioEffects.playModeSwitch();
+            }
+          });
+        }
+
+        // Clear conversation button
+        const clearBtn = document.getElementById('friday-chat-clear-btn');
+        if (clearBtn && !clearBtn.__bound) {
+          clearBtn.__bound = true;
+          clearBtn.addEventListener('click', () => {
+            createNewChat();
+            if (window.FridayAudioEffects && typeof window.FridayAudioEffects.playReceive === 'function') {
+              window.FridayAudioEffects.playReceive();
+            }
+          });
+        }
+
+        // Mount PromptBar
+        const promptBarWrapper = document.getElementById('friday-chat-promptbar-wrapper');
+        if (promptBarWrapper && !window.__fridayPromptBar && typeof window.createPromptBarElement === 'function') {
+          const pb = window.createPromptBarElement({
+            placeholder: 'Ask FRIDAY anything...',
+            onSend: handleChatSend,
+            onStop: handleChatStop
+          });
+          window.__fridayPromptBar = pb;
+          promptBarWrapper.appendChild(pb);
+        }
+
+        // Render sessions in left sidebar
+        renderSidebarSessions();
+      }
+
+      // Keyboard shortcut: Ctrl+Shift+C / Cmd+Shift+C to toggle chat mode; Escape to exit chat
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) {
+            e.preventDefault();
+            window.fridaySetMode(window.__fridayActiveMode === 'chat' ? 'voice' : 'chat');
+          } else if (e.key === 'Escape' && window.__fridayActiveMode === 'chat') {
+            window.fridaySetMode('voice');
+          }
+        });
+      }
+
+      // Initialize on load and maintain observer
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initChatSubsystem);
+      } else {
+        initChatSubsystem();
+      }
+
+      // Run setup once without continuous body MutationObserver
+      if (typeof removeHeaderModeToggle === 'function') removeHeaderModeToggle();
+      if (typeof ensureSubsystemMounted === 'function') ensureSubsystemMounted();
+    })();
+  </script>
+</body>
+
 </html>

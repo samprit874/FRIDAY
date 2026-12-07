@@ -25,11 +25,12 @@ const desktopApi = {
   pauseScreenGlow: () => ipcRenderer.send('friday:screen-glow-pause'),
   showNotification: (title, body, options = {}) => ipcRenderer.send('friday:show-notification', title, body, options),
   showDynamicIsland: (notifData) => ipcRenderer.send('friday:show-dynamic-island', notifData),
-  
   restartApp: () => ipcRenderer.send('friday:restart-app'),
   relaunchApp: () => ipcRenderer.send('friday:restart-app'),
+  awakeMic: () => activateFridayMic(),
 };
 contextBridge.exposeInMainWorld('friday', desktopApi);
+
 
 function isWakeWordEnabled() {
   try {
@@ -40,11 +41,52 @@ function isWakeWordEnabled() {
   }
 }
 
-function activateFridayFromWakeWord() {
-  if (!isWakeWordEnabled()) return;
+function isAutoStartMicEnabled() {
+  try {
+    const settings = JSON.parse(window.localStorage.getItem('friday.settings.v2') || '{}');
+    return settings.autoStartMic !== false;
+  } catch {
+    return true;
+  }
+}
+
+function activateFridayMic() {
+  if (typeof window.__fridayAwakeMic === 'function') {
+    window.__fridayAwakeMic();
+    return;
+  }
+  if (typeof window.__fridayConnectMic === 'function') {
+    window.__fridayConnectMic();
+    return;
+  }
   const wakeButton = [...document.querySelectorAll('button')]
     .find((button) => button.title === 'Awake Friday');
-  wakeButton?.click();
+  if (wakeButton) {
+    wakeButton.click();
+    return;
+  }
+  // If React is still mounting on cold boot, observe and connect the instant the core or button is ready
+  if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+    const observer = new MutationObserver(() => {
+      if (typeof window.__fridayAwakeMic === 'function') {
+        observer.disconnect();
+        window.__fridayAwakeMic();
+        return;
+      }
+      const btn = [...document.querySelectorAll('button')].find((b) => b.title === 'Awake Friday');
+      if (btn) {
+        observer.disconnect();
+        btn.click();
+      }
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(() => observer.disconnect(), 10000);
+  }
+}
+
+function activateFridayFromWakeWord() {
+  if (!isWakeWordEnabled()) return;
+  activateFridayMic();
 }
 
 function sleepFriday() {
@@ -70,10 +112,28 @@ ipcRenderer.on('friday:come-online', () => {
     }).catch(() => {});
   } catch (e) {}
 
+  if (!isAutoStartMicEnabled()) return;
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', activateFridayFromWakeWord, { once: true });
+    document.addEventListener('DOMContentLoaded', activateFridayMic, { once: true });
   } else {
-    activateFridayFromWakeWord();
+    activateFridayMic();
+  }
+});
+
+ipcRenderer.on('friday:system-resume', (_event, details) => {
+  console.log('[Electron Preload] ⚡ Friday received system-resume event:', details);
+  try {
+    if (typeof window.__fridayHandleSystemResume === 'function') {
+      window.__fridayHandleSystemResume(details);
+    }
+  } catch (err) {
+    console.error('[Electron Preload] Error invoking system-resume handler:', err);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', activateFridayMic, { once: true });
+  } else {
+    activateFridayMic();
   }
 });
 
@@ -84,4 +144,5 @@ ipcRenderer.on('friday:go-offline', () => {
     sleepFriday();
   }
 });
+
 

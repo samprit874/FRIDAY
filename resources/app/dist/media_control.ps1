@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$false)]
     [string]$Action = "now_playing",
 
@@ -93,6 +93,36 @@ function Format-App-DisplayName($appId) {
     return $appId.Split("!")[0]
 }
 
+try {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class SpotifyWindowHelper {
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+}
+"@ -ErrorAction SilentlyContinue
+} catch {}
+
+function Minimize-Spotify-Windows() {
+    try {
+        $processes = Get-Process -Name Spotify -ErrorAction SilentlyContinue
+        if ($processes) {
+            foreach ($p in $processes) {
+                if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+                    [SpotifyWindowHelper]::ShowWindowAsync($p.MainWindowHandle, 6) | Out-Null
+                    [SpotifyWindowHelper]::ShowWindowAsync($p.MainWindowHandle, 7) | Out-Null
+                }
+            }
+        }
+    } catch {}
+}
+
 function Test-SpotifyProcessRunning() {
     $p = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Select-Object -First 1
     return ($null -ne $p)
@@ -100,18 +130,27 @@ function Test-SpotifyProcessRunning() {
 
 function Start-Spotify-App() {
     try {
-        Start-Process "spotify:" -ErrorAction SilentlyContinue
+        Start-Process "spotify:" -WindowStyle Minimized -ErrorAction SilentlyContinue
     } catch {
         try {
-            Start-Process "shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" -ErrorAction SilentlyContinue
+            Start-Process "shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" -WindowStyle Minimized -ErrorAction SilentlyContinue
         } catch {
-            Start-Process "Spotify.exe" -ErrorAction SilentlyContinue
+            try {
+                Start-Process "Spotify.exe" -ArgumentList "--minimized", "--hidden" -WindowStyle Minimized -ErrorAction SilentlyContinue
+            } catch {
+                Start-Process "Spotify.exe" -WindowStyle Minimized -ErrorAction SilentlyContinue
+            }
         }
     }
+    Minimize-Spotify-Windows
 }
 
 function Send-FastMediaKey([string]$keyAction = "play") {
-    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+    $scriptDir = $PSScriptRoot
+    if (-not $scriptDir) {
+        try { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path -ErrorAction Stop } catch {}
+    }
+    if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
     $fastKeysPath = Join-Path (Split-Path -Parent $scriptDir) "bin\FastKeys.exe"
     if (Test-Path $fastKeysPath) {
         try {
@@ -178,16 +217,36 @@ $isPlayAction = ($act -in "play", "resume", "start", "toggle", "play_pause", "to
 $targetIsSpotify = ($TargetApp -and $TargetApp.ToLower().Contains("spotify")) -or (-not $TargetApp -and -not $session)
 
 if ($isPlayAction -and (-not $session -or ($targetIsSpotify -and -not (Format-App-DisplayName $session.SourceAppUserModelId).ToLower().Contains("spotify")))) {
+    $wasColdStart = $false
     # If Spotify process isn't running, launch it
     if (-not (Test-SpotifyProcessRunning)) {
+        $wasColdStart = $true
         Start-Spotify-App
-        Start-Sleep -Milliseconds 800
+        Start-Sleep -Milliseconds 1200
     }
 
-    # Warm-up polling loop: wait for Spotify to register its GSMTC session (up to ~5.5s)
-    $maxAttempts = 16
+    # Warm-up polling loop: wait for Spotify to register its GSMTC session
+    # Cold start needs up to ~14s; idle (process exists but no session) needs ~10s; warm ~5.5s
+    $isIdleSpotify = (-not $wasColdStart) -and (Test-SpotifyProcessRunning)
+    $maxAttempts = if ($wasColdStart) { 40 } elseif ($isIdleSpotify) { 28 } else { 16 }
+    $pollDelay = 350
+    $kickedIdle = $false
     for ($i = 0; $i -lt $maxAttempts; $i++) {
-        Start-Sleep -Milliseconds 350
+        Minimize-Spotify-Windows
+        Start-Sleep -Milliseconds $pollDelay
+
+        # For idle Spotify (running but no GSMTC session), activate via URI protocol
+        # Media keys go to current GSMTC session (e.g. browser), not to idle Spotify
+        # The spotify: URI forces Spotify to activate and create a GSMTC session
+        if ($isIdleSpotify -and (-not $kickedIdle) -and $i -ge 1) {
+            try { Start-Process "spotify:" -ErrorAction SilentlyContinue } catch {}
+            $kickedIdle = $true
+        }
+        # Re-activate at intervals if still no session
+        if ($isIdleSpotify -and ($i -eq 8 -or $i -eq 16)) {
+            try { Start-Process "spotify:" -ErrorAction SilentlyContinue } catch {}
+        }
+
         $manager = Get-MediaManager
         if ($manager) {
             $session = Find-MediaSession $manager "Spotify"
@@ -200,54 +259,139 @@ if ($isPlayAction -and (-not $session -or ($targetIsSpotify -and -not (Format-Ap
 
     # If session appeared, attempt to start playback
     if ($session) {
+        Minimize-Spotify-Windows
         try {
             $op = $session.TryPlayAsync()
             $success = Invoke-AsyncOp $op ([System.Boolean]) 1500
         } catch {}
         
-        Start-Sleep -Milliseconds 400
+        Start-Sleep -Milliseconds 500
+
+        # If GSMTC didn't have active metadata yet, send hardware Media Play key to kickstart Spotify
         $props = $null
         try {
             $pOp = $session.TryGetMediaPropertiesAsync()
             $props = Invoke-AsyncOp $pOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
         } catch {}
 
-        # If GSMTC didn't have active metadata yet, send hardware Media Play key to kickstart Spotify
         if (-not $props -or -not $props.Title) {
             Send-FastMediaKey "play"
+            Start-Sleep -Milliseconds 600
+        }
+
+        # POST-PLAY VERIFICATION: Poll until playback_state is actually "Playing" with a track title
+        # This prevents lying to the user about playback status
+        $verified = $false
+        $verifyAttempts = if ($wasColdStart) { 20 } else { 12 }
+        for ($v = 0; $v -lt $verifyAttempts; $v++) {
             Start-Sleep -Milliseconds 500
             try {
-                $pOp = $session.TryGetMediaPropertiesAsync()
-                $props = Invoke-AsyncOp $pOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
+                $manager = Get-MediaManager
+                if ($manager) {
+                    $session = Find-MediaSession $manager "Spotify"
+                    if ($session) {
+                        $pb = $session.GetPlaybackInfo()
+                        $pOp = $session.TryGetMediaPropertiesAsync()
+                        $props = Invoke-AsyncOp $pOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
+                        if ($pb -and $pb.PlaybackStatus.ToString() -eq "Playing" -and $props -and $props.Title) {
+                            $verified = $true
+                            break
+                        }
+                        # If session exists but not playing, try play again
+                        if ($v -eq 3 -or $v -eq 8) {
+                            try { $session.TryPlayAsync() | Out-Null } catch {}
+                            Send-FastMediaKey "play"
+                        }
+                    }
+                }
             } catch {}
         }
 
-        $pb = $session.GetPlaybackInfo()
+        # Final state read
+        Minimize-Spotify-Windows
+        $props = $null
+        $pb = $null
+        try {
+            if (-not $session) {
+                $manager = Get-MediaManager
+                if ($manager) { $session = Find-MediaSession $manager "Spotify" }
+            }
+            if ($session) {
+                $pOp = $session.TryGetMediaPropertiesAsync()
+                $props = Invoke-AsyncOp $pOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
+                $pb = $session.GetPlaybackInfo()
+            }
+        } catch {}
+
+        $actualState = if ($pb) { $pb.PlaybackStatus.ToString() } else { "Unknown" }
+
         ConvertTo-Json -Depth 3 -InputObject @{
             ok = $true
             action = "Play"
             source = "Spotify"
-            appId = $session.SourceAppUserModelId
+            appId = if ($session) { $session.SourceAppUserModelId } else { "Spotify" }
             title = if ($props) { $props.Title } else { "" }
             artist = if ($props) { $props.Artist } else { "" }
             album = if ($props) { $props.AlbumTitle } else { "" }
-            playback_state = if ($pb) { $pb.PlaybackStatus.ToString() } else { "Playing" }
+            playback_state = $actualState
+            verified = $verified
+            cold_start = $wasColdStart
         }
         exit 0
     } else {
-        # Spotify is running but GSMTC hasn't attached yet; send global media key
+        # Spotify is running but GSMTC hasn't attached yet — deep idle mode
+        # Media key will go to current GSMTC session (e.g. a browser), not Spotify
+        # Use Spotify URI protocol to force-activate Spotify and create a session
+        Minimize-Spotify-Windows
         if (Test-SpotifyProcessRunning) {
-            Send-FastMediaKey "play"
+            # Activate Spotify via URI protocol — this loads content and creates GSMTC session
+            try { Start-Process "spotify:" -ErrorAction SilentlyContinue } catch {}
+            Start-Sleep -Milliseconds 1500
+            Minimize-Spotify-Windows
+
+            # Poll for Spotify session to appear after activation
+            $lateSession = $null
+            $latePb = $null
+            $lateProps = $null
+            $lateVerified = $false
+            for ($r = 0; $r -lt 16; $r++) {
+                Start-Sleep -Milliseconds 500
+                Minimize-Spotify-Windows
+                $manager = Get-MediaManager
+                if ($manager) {
+                    $lateSession = Find-MediaSession $manager "Spotify"
+                    if ($lateSession) {
+                        # Try to start playback via GSMTC
+                        try { $lateSession.TryPlayAsync() | Out-Null } catch {}
+                        Start-Sleep -Milliseconds 400
+                        $latePb = $lateSession.GetPlaybackInfo()
+                        $lpOp = $lateSession.TryGetMediaPropertiesAsync()
+                        $lateProps = Invoke-AsyncOp $lpOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
+                        if ($latePb -and $latePb.PlaybackStatus.ToString() -eq "Playing" -and $lateProps -and $lateProps.Title) {
+                            $lateVerified = $true
+                            break
+                        }
+                        # If not playing yet, send media key as backup
+                        if ($r -eq 4 -or $r -eq 10) {
+                            Send-FastMediaKey "play" | Out-Null
+                        }
+                    }
+                }
+            }
+            Minimize-Spotify-Windows
+            $lateState = if ($latePb) { $latePb.PlaybackStatus.ToString() } else { "Initiated" }
             ConvertTo-Json -Depth 3 -InputObject @{
                 ok = $true
                 action = "Play"
                 source = "Spotify"
-                appId = "Spotify"
-                title = ""
-                artist = ""
-                album = ""
-                playback_state = "Playing"
-                detail = "Spotify launched and playback initiated."
+                appId = if ($lateSession) { $lateSession.SourceAppUserModelId } else { "Spotify" }
+                title = if ($lateProps) { $lateProps.Title } else { "" }
+                artist = if ($lateProps) { $lateProps.Artist } else { "" }
+                album = if ($lateProps) { $lateProps.AlbumTitle } else { "" }
+                playback_state = $lateState
+                verified = $lateVerified
+                cold_start = $true
+                detail = "Spotify activated from idle and playback initiated."
             }
             exit 0
         }
@@ -343,6 +487,7 @@ $opName = ""
 
 switch ($act) {
     { $_ -in "play", "resume", "start" } {
+        Minimize-Spotify-Windows
         $opName = "Play"
         $op = $session.TryPlayAsync()
         $success = Invoke-AsyncOp $op ([System.Boolean]) 1500
@@ -351,6 +496,7 @@ switch ($act) {
             Send-FastMediaKey "play" | Out-Null
             $success = $true
         }
+        Minimize-Spotify-Windows
     }
     { $_ -in "pause", "stop" } {
         $opName = "Pause"

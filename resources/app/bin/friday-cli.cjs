@@ -10,16 +10,24 @@ function getAllGeminiKeys() {
     if (fs.existsSync(secretsPath)) {
         try {
             const sec = JSON.parse(fs.readFileSync(secretsPath, 'utf8'));
-            if (sec.geminiApiKey) keys.push(sec.geminiApiKey);
-            if (sec.geminiApiKey2) keys.push(sec.geminiApiKey2);
-            if (sec.geminiImageApiKey) keys.push(sec.geminiImageApiKey);
+            for (const [k, v] of Object.entries(sec)) {
+                if (/gemini.*(?:api|image).*key/i.test(k) && typeof v === 'string') {
+                    const trimmed = v.trim();
+                    if (trimmed.length >= 15 && !keys.includes(trimmed)) keys.push(trimmed);
+                }
+            }
             if (sec.geminiApiKeys && Array.isArray(sec.geminiApiKeys)) {
-                for (const k of sec.geminiApiKeys) { if (k && !keys.includes(k)) keys.push(k); }
+                for (const k of sec.geminiApiKeys) {
+                    if (typeof k === 'string') {
+                        const trimmed = k.trim();
+                        if (trimmed.length >= 15 && !keys.includes(trimmed)) keys.push(trimmed);
+                    }
+                }
             }
         } catch (e) {}
     }
-    if (process.env.GEMINI_API_KEY && !keys.includes(process.env.GEMINI_API_KEY)) {
-        keys.push(process.env.GEMINI_API_KEY);
+    if (process.env.GEMINI_API_KEY && !keys.includes(process.env.GEMINI_API_KEY.trim())) {
+        keys.push(process.env.GEMINI_API_KEY.trim());
     }
     return keys;
 }
@@ -46,7 +54,7 @@ function loadMemories() {
 }
 
 const memoryContext = loadMemories();
-const CANDIDATE_MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const CANDIDATE_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
 let currentKeyIndex = 0;
 
 async function askFriday(prompt) {

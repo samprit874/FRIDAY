@@ -155,7 +155,59 @@ class MediaController extends EventEmitter {
   async play(targetApp) {
     console.log('[MEDIA] Play command for target:', targetApp || this.preferredApp || 'auto');
     const app = targetApp || (this.preferredApp && this.preferredApp !== 'auto' ? this.preferredApp : 'Spotify');
-    return await this.execCommand('play', app, 9000);
+    return await this.execCommand('play', app, 25000);
+  }
+
+  /**
+   * Play with post-action verification — confirms playback actually started.
+   * Returns the result with a "verified" flag and honest playback_state.
+   * @param {string} [targetApp]
+   * @returns {Promise<{ok: boolean, verified: boolean, title: string, artist: string, playback_state: string, source: string}>}
+   */
+  async playAndVerify(targetApp) {
+    console.log('[MEDIA] PlayAndVerify command for target:', targetApp || this.preferredApp || 'auto');
+    const app = targetApp || (this.preferredApp && this.preferredApp !== 'auto' ? this.preferredApp : 'Spotify');
+    
+    // The PS1 script now does its own verification loop, so this should return with verified=true
+    // if playback started successfully
+    const res = await this.execCommand('play', app, 25000);
+    
+    // If PS1 already verified, trust it
+    if (res && res.ok && res.verified && res.title && res.playback_state === 'Playing') {
+      console.log(`[MEDIA] Playback verified by PS1: "${res.title}" by ${res.artist || 'Unknown'}`);
+      return res;
+    }
+
+    // If PS1 didn't verify, do a secondary check from Node side
+    // This handles edge cases where PS1 timed out but playback started slightly after
+    if (res && res.ok && !res.verified) {
+      console.log('[MEDIA] PS1 did not verify playback, running secondary verification...');
+      const maxChecks = 8;
+      for (let i = 0; i < maxChecks; i++) {
+        await new Promise(r => setTimeout(r, 1000));
+        try {
+          const check = await this.execCommand('now_playing', app, 5000);
+          if (check && check.ok && check.playback_state === 'Playing' && check.title) {
+            console.log(`[MEDIA] Secondary verification confirmed: "${check.title}" by ${check.artist || 'Unknown'}`);
+            return {
+              ...check,
+              action: 'Play',
+              verified: true,
+              cold_start: res.cold_start || false
+            };
+          }
+        } catch (e) {
+          // Silent retry
+        }
+      }
+      console.warn('[MEDIA] Secondary verification failed after all retries');
+    }
+    
+    // Return whatever we got, with verified flag intact (false if never confirmed)
+    return {
+      ...res,
+      verified: res?.verified || false
+    };
   }
 
   /**
@@ -174,7 +226,9 @@ class MediaController extends EventEmitter {
   async toggle(targetApp) {
     console.log('[MEDIA] Toggle play/pause command');
     const app = targetApp || (this.preferredApp && this.preferredApp !== 'auto' ? this.preferredApp : 'Spotify');
-    return await this.execCommand('toggle', app, 9000);
+    const res = await this.execCommand('toggle', app, 25000);
+    this.wakeImmediatePoll();
+    return res;
   }
 
   /**
@@ -183,7 +237,9 @@ class MediaController extends EventEmitter {
    */
   async next(targetApp) {
     console.log('[MEDIA] Next command');
-    return await this.execCommand('next', targetApp);
+    const res = await this.execCommand('next', targetApp);
+    this.wakeImmediatePoll();
+    return res;
   }
 
   /**
@@ -192,7 +248,9 @@ class MediaController extends EventEmitter {
    */
   async previous(targetApp) {
     console.log('[MEDIA] Previous command');
-    return await this.execCommand('previous', targetApp);
+    const res = await this.execCommand('previous', targetApp);
+    this.wakeImmediatePoll();
+    return res;
   }
 
   /**
@@ -246,14 +304,31 @@ class MediaController extends EventEmitter {
         // Silent fail for polling
       } finally {
         this.isPolling = false;
-        // Adaptive polling: if playing, poll every 2.5s; if closed, poll every 5s
-        const nextDelay = (this.lastState && this.lastState.playback_state === 'Playing') ? 2500 : 4500;
+        // Adaptive polling to prevent high CPU / PowerShell spawn churn:
+        // Playing: 3500ms; Paused: 8000ms; Closed/Stopped/Idle: 15000ms
+        const isPlaying = this.lastState && this.lastState.playback_state === 'Playing';
+        const isPaused = this.lastState && this.lastState.playback_state === 'Paused';
+        const nextDelay = isPlaying ? 3500 : (isPaused ? 8000 : 15000);
         this.monitorTimer = setTimeout(poll, nextDelay);
       }
     };
 
+    this._pollFn = poll;
     this.monitorTimer = setTimeout(poll, 1500);
-    console.log('[MEDIA] Background state monitor started.');
+    console.log('[MEDIA] Background state monitor started (Adaptive Low-Power Mode).');
+  }
+
+  /**
+   * Immediately trigger an eager media poll cycle (e.g. after user actions)
+   */
+  wakeImmediatePoll() {
+    if (this.monitorTimer) {
+      clearTimeout(this.monitorTimer);
+      this.monitorTimer = null;
+    }
+    if (this.isWindows && typeof this._pollFn === 'function') {
+      this.monitorTimer = setTimeout(this._pollFn, 300);
+    }
   }
 
   /**

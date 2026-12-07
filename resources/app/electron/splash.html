@@ -4,48 +4,244 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FRIDAY</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Flex:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
-      :root { color-scheme: dark; }
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
-      .card {
+      :root {
+        color-scheme: dark;
+        --md-sys-color-surface: #121316;
+        --md-sys-color-surface-container: #1b1c20;
+        --md-sys-color-surface-container-high: #25262c;
+        --md-sys-color-primary: #a8c7fa;
+        --md-sys-color-primary-container: rgba(168, 199, 250, 0.12);
+        --md-sys-color-on-primary-container: #d3e3fd;
+        --md-sys-color-on-surface: #e2e2e9;
+        --md-sys-color-on-surface-variant: #90929c;
+        --md-sys-color-outline: rgba(144, 146, 156, 0.18);
+        --md-sys-motion-easing-emphasized: cubic-bezier(0.2, 0.0, 0, 1.0);
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+
+      html, body {
         width: 100%;
         height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      }
+
+      /* ─── Material 3 Expressive Card ─── */
+      .m3-splash-card {
+        width: 100%;
+        height: 100%;
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 16px;
+        justify-content: space-between;
+        padding: 26px 28px 24px;
+        background: radial-gradient(110% 110% at 50% 0%, rgba(168, 199, 250, 0.08) 0%, #121316 65%);
+        border-radius: 36px;
+        border: 1px solid var(--md-sys-color-outline);
+        box-shadow: 
+          0 16px 40px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(255, 255, 255, 0.04),
+          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      }
+
+      /* ─── M3 Expressive Squircle Icon Container ─── */
+      .icon-container {
+        position: relative;
+        width: 90px;
+        height: 90px;
         border-radius: 24px;
-        background: radial-gradient(120% 120% at 50% 0%, #16161f 0%, #0a0a0f 70%);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 4px;
+        animation: m3Float 4s var(--md-sys-motion-easing-emphasized) infinite alternate;
       }
-      .logo-img {
-        width: 150px;
-        height: auto;
-        border-radius: 16px;
-        filter: drop-shadow(0 0 18px rgba(96, 165, 250, 0.4));
+
+      .app-logo {
+        width: 90px;
+        height: 90px;
+        border-radius: 24px;
+        object-fit: cover;
+        box-shadow: 
+          0 12px 28px rgba(0, 0, 0, 0.5),
+          0 0 24px rgba(56, 189, 248, 0.25);
       }
-      .ring {
-        width: 32px;
-        height: 32px;
+
+      @keyframes m3Float {
+        0% { transform: translateY(0) scale(1); }
+        100% { transform: translateY(-3px) scale(1.02); }
+      }
+
+      /* ─── Typography & Info Section ─── */
+      .content-section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        text-align: center;
+      }
+
+      .app-title {
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--md-sys-color-on-surface);
+      }
+
+      /* Material 3 Expressive Pill Chip */
+      .m3-pill-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        background: var(--md-sys-color-primary-container);
+        border: 1px solid rgba(168, 199, 250, 0.18);
+        border-radius: 100px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--md-sys-color-primary);
+        letter-spacing: 0.01em;
+      }
+
+      .pill-dot {
+        width: 6px;
+        height: 6px;
         border-radius: 50%;
-        border: 3px solid rgba(255, 255, 255, 0.10);
-        border-top-color: #60a5fa;
-        animation: spin 0.85s linear infinite;
+        background: var(--md-sys-color-primary);
+        animation: m3PulseDot 1.8s infinite ease-in-out;
       }
-      .status { font-size: 12px; color: rgba(255, 255, 255, 0.55); letter-spacing: 0.08em; text-transform: uppercase; }
-      @keyframes spin { to { transform: rotate(360deg); } }
+
+      @keyframes m3PulseDot {
+        0%, 100% { transform: scale(1); opacity: 0.9; }
+        50% { transform: scale(1.3); opacity: 0.4; }
+      }
+
+      /* ─── Material 3 Progress & Status ─── */
+      .footer-section {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .status-label {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--md-sys-color-on-surface-variant);
+        text-align: center;
+        letter-spacing: 0.01em;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+      }
+
+      /* Material 3 Linear Progress Bar */
+      .m3-progress-track {
+        width: 100%;
+        height: 4px;
+        background: rgba(168, 199, 250, 0.16);
+        border-radius: 4px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .m3-progress-indicator {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        background: var(--md-sys-color-primary);
+        border-radius: 4px;
+        box-shadow: 0 0 8px rgba(168, 199, 250, 0.5);
+        animation: m3Indeterminate 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      @keyframes m3Indeterminate {
+        0% {
+          left: -35%;
+          right: 100%;
+          width: 35%;
+        }
+        60% {
+          left: 100%;
+          right: -90%;
+          width: 90%;
+        }
+        100% {
+          left: 100%;
+          right: -90%;
+          width: 90%;
+        }
+      }
     </style>
   </head>
   <body>
-    <div class="card">
-      <img class="logo-img" src="../assets/Applogo.png" alt="FRIDAY" />
-      <div class="ring"></div>
-      <div class="status">Starting Core Systems…</div>
+    <div class="m3-splash-card">
+      <!-- M3 Expressive Logo Squircle -->
+      <div class="icon-container">
+        <img class="app-logo" src="../assets/Applogo.png" alt="FRIDAY" />
+      </div>
+
+      <!-- Identity & Pill Badge -->
+      <div class="content-section">
+        <h1 class="app-title">FRIDAY</h1>
+        <div class="m3-pill-chip">
+          <div class="pill-dot"></div>
+          <span>AI Desktop Assistant</span>
+        </div>
+      </div>
+
+      <!-- M3 Linear Progress & Live Status -->
+      <div class="footer-section">
+        <div class="status-label" id="statusText">Starting core services...</div>
+        <div class="m3-progress-track">
+          <div class="m3-progress-indicator"></div>
+        </div>
+      </div>
     </div>
-    <script>document.querySelector('.card').style.cssText += '-webkit-app-region: drag';</script>
+
+    <!-- Lightweight Status Ticker & Electron Drag Setup -->
+    <script>
+      const card = document.querySelector('.m3-splash-card');
+      if (card) {
+        card.style.cssText += '-webkit-app-region: drag;';
+      }
+
+      const messages = [
+        "Starting core services...",
+        "Connecting voice & vision...",
+        "Preparing workspace...",
+        "Ready"
+      ];
+
+      const statusEl = document.getElementById('statusText');
+      let msgIndex = 0;
+
+      const ticker = setInterval(() => {
+        msgIndex++;
+        if (msgIndex < messages.length) {
+          statusEl.style.opacity = '0';
+          statusEl.style.transform = 'translateY(3px)';
+          setTimeout(() => {
+            statusEl.textContent = messages[msgIndex];
+            statusEl.style.opacity = '1';
+            statusEl.style.transform = 'translateY(0)';
+          }, 180);
+        } else {
+          clearInterval(ticker);
+        }
+      }, 1100);
+    </script>
   </body>
 </html>

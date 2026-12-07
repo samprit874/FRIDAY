@@ -1,0 +1,24 @@
+{
+  "id": "list_yesterday_downloads",
+  "name": "List Yesterday's Downloads",
+  "description": "Lists all files in the user's Downloads folder (or a specified custom folder) that were modified yesterday.",
+  "parameters": {
+    "type": "OBJECT",
+    "properties": {
+      "downloadsPath": {
+        "type": "STRING",
+        "description": "Optional custom path to the Downloads folder. If left empty, the default user Downloads folder will be used."
+      }
+    },
+    "required": []
+  },
+  "language": "powershell",
+  "code": "$downloadsPath = $env:downloadsPath\nif (-not $downloadsPath) {\n    $downloadsPath = [System.IO.Path]::Combine($env:USERPROFILE, \"Downloads\")\n}\n\nif (-not (Test-Path -Path $downloadsPath)) {\n    Write-Error \"The directory '$downloadsPath' does not exist.\"\n    exit 1\n}\n\n$yesterdayStart = (Get-Date).Date.AddDays(-1)\n$yesterdayEnd = (Get-Date).Date\n\ntry {\n    $files = Get-ChildItem -Path $downloadsPath -File | Where-Object {\n        $_.LastWriteTime -ge $yesterdayStart -and $_.LastWriteTime -lt $yesterdayEnd\n    }\n\n    if ($null -eq $files -or $files.Count -eq 0) {\n        Write-Output \"No files were modified yesterday ($($yesterdayStart.ToString('yyyy-MM-dd'))) in '$downloadsPath'.\"\n    } else {\n        Write-Output \"Files modified yesterday ($($yesterdayStart.ToString('yyyy-MM-dd'))) in '$downloadsPath':\"\n        Write-Output \"========================================================================\"\n        foreach ($file in $files) {\n            Write-Output \"- $($file.Name) (Modified: $($file.LastWriteTime.ToString('HH:mm:ss')))\"\n        }\n        Write-Output \"========================================================================\"\n        Write-Output \"Total files found: $($files.Count)\"\n    }\n} catch {\n    Write-Error \"An error occurred while retrieving files: $_\"\n    exit 1\n}",
+  "tags": [
+    "system",
+    "utility",
+    "files"
+  ],
+  "createdAt": "2026-09-02T04:40:58.005Z",
+  "updatedAt": "2026-09-02T04:40:58.005Z"
+}

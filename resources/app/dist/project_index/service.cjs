@@ -72,9 +72,10 @@ class ProjectIndexService extends EventEmitter {
 
     for (const r of defaultRoots) {
       if (fs.existsSync(r.path)) {
-        const existing = this.db.getRootByPath(r.path);
+        const normPath = path.normalize(r.path);
+        const existing = this.db.getRootByPath(normPath);
         if (!existing) {
-          this.db.addRoot(r.name, r.path, r.priority, r.enabled);
+          this.db.addRoot(r.name, normPath, r.priority, r.enabled);
         }
       }
     }
@@ -94,14 +95,14 @@ class ProjectIndexService extends EventEmitter {
     const roots = this.db.getRoots();
     this.watcher.start(roots);
 
-    // Schedule background reconciliation without blocking server boot
+    // Schedule background reconciliation deferred by 45s to prevent cold-boot CPU/disk thrashing
     setTimeout(() => {
       if (!this.isClosed) {
         this.reconcileAllRootsInBackground().catch((err) => {
           if (!this.isClosed) console.warn('[IndexService] Background reconcile error:', err.message);
         });
       }
-    }, 800);
+    }, 45000);
 
     return this;
   }
@@ -238,16 +239,20 @@ class ProjectIndexService extends EventEmitter {
     }
 
     // MODIFY or CREATE
-    const fileRecord = await this.scanner.scanFile(normalized, root);
-    if (fileRecord && !this.isClosed) {
-      const fileId = this.db.insertOrUpdateFile(fileRecord);
-      if (this.symbolIndexer.isCodeFile(normalized)) {
-        const symbols = await this.symbolIndexer.extractSymbols(normalized);
-        if (!this.isClosed) {
-          this.db.insertSymbols(fileId, root.id, symbols);
+    try {
+      const fileRecord = await this.scanner.scanFile(normalized, root);
+      if (fileRecord && !this.isClosed) {
+        const fileId = this.db.insertOrUpdateFile(fileRecord);
+        if (fileId && this.symbolIndexer.isCodeFile(normalized)) {
+          const symbols = await this.symbolIndexer.extractSymbols(normalized);
+          if (!this.isClosed && symbols && symbols.length > 0) {
+            this.db.insertSymbols(fileId, root.id, symbols);
+          }
         }
+        this.emit('file_change', { event: 'MODIFY', path: normalized, root: root.name, file: fileRecord });
       }
-      this.emit('file_change', { event: 'MODIFY', path: normalized, root: root.name, file: fileRecord });
+    } catch (err) {
+      // Safe non-fatal error handling for watcher events
     }
   }
 

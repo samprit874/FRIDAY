@@ -1,0 +1,26 @@
+{
+  "id": "memory_check",
+  "name": "Check Memory Usage",
+  "description": "Checks the free physical RAM, total RAM, and used RAM on Windows, displaying the results in GB or MB.",
+  "parameters": {
+    "type": "OBJECT",
+    "properties": {
+      "unit": {
+        "type": "STRING",
+        "description": "The unit to display memory in ('GB' or 'MB')"
+      }
+    },
+    "required": [
+      "unit"
+    ]
+  },
+  "language": "powershell",
+  "code": "$unit = $env:unit\nif (-not $unit) { $unit = \"GB\" }\n\ntry {\n    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop\n    $totalKB = $os.TotalVisibleMemorySize\n    $freeKB = $os.FreePhysicalMemory\n    $usedKB = $totalKB - $freeKB\n\n    if ($unit -eq \"MB\") {\n        $total = [Math]::Round($totalKB / 1KB, 2)\n        $free = [Math]::Round($freeKB / 1KB, 2)\n        $used = [Math]::Round($usedKB / 1KB, 2)\n        $unitStr = \"MB\"\n    } else {\n        # Default to GB\n        $total = [Math]::Round($totalKB / 1MB, 2)\n        $free = [Math]::Round($freeKB / 1MB, 2)\n        $used = [Math]::Round($usedKB / 1MB, 2)\n        $unitStr = \"GB\"\n    }\n\n    $percentFree = [Math]::Round(($freeKB / $totalKB) * 100, 2)\n    $percentUsed = [Math]::Round(($usedKB / $totalKB) * 100, 2)\n\n    Write-Output \"=== Memory Usage Report ===\"\n    Write-Output \"Total Physical RAM : $total $unitStr\"\n    Write-Output \"Free Physical RAM  : $free $unitStr ($percentFree%)\"\n    Write-Output \"Used Physical RAM  : $used $unitStr ($percentUsed%)\"\n} catch {\n    Write-Error \"Failed to retrieve memory information: $_\"\n    exit 1\n}",
+  "tags": [
+    "system",
+    "utility",
+    "windows"
+  ],
+  "createdAt": "2026-08-28T02:54:05.379Z",
+  "updatedAt": "2026-08-28T02:54:05.379Z"
+}

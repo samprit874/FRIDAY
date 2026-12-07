@@ -1,0 +1,26 @@
+{
+  "id": "list_today_downloads",
+  "name": "List Today's Downloads",
+  "description": "Lists all files in the user's Downloads folder that have been modified today, displaying their names, modification times, and sizes.",
+  "parameters": {
+    "type": "OBJECT",
+    "properties": {
+      "downloadsPath": {
+        "type": "STRING",
+        "description": "The path to the Downloads folder. Set to 'default' to automatically detect the current user's Downloads folder."
+      }
+    },
+    "required": [
+      "downloadsPath"
+    ]
+  },
+  "language": "powershell",
+  "code": "$downloadsPath = $env:DOWNLOADS_PATH\nif ([string]::IsNullOrEmpty($downloadsPath) -or $downloadsPath -eq 'default') {\n    $downloadsPath = [System.IO.Path]::Combine($env:USERPROFILE, \"Downloads\")\n}\n\nif (-not (Test-Path -Path $downloadsPath)) {\n    Write-Error \"The directory '$downloadsPath' does not exist.\"\n    exit 1\n}\n\ntry {\n    $today = (Get-Date).Date\n    $files = Get-ChildItem -Path $downloadsPath -File | Where-Object { $_.LastWriteTime -ge $today }\n\n    if ($null -eq $files -or $files.Count -eq 0) {\n        Write-Output \"No files have been modified today in '$downloadsPath'.\"\n    } else {\n        Write-Output \"Found $($files.Count) file(s) modified today in '$downloadsPath':\"\n        Write-Output \"==================================================\"\n        foreach ($file in $files) {\n            Write-Output \"- Name: $($file.Name)\"\n            Write-Output \"  Modified: $($file.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))\"\n            Write-Output \"  Size: $([Math]::Round($file.Length / 1KB, 2)) KB\"\n            Write-Output \"\"\n        }\n    }\n} catch {\n    Write-Error \"An error occurred while scanning the directory: $_\"\n    exit 1\n}",
+  "tags": [
+    "system",
+    "files",
+    "utility"
+  ],
+  "createdAt": "2026-09-02T04:40:28.201Z",
+  "updatedAt": "2026-09-02T04:40:28.201Z"
+}
